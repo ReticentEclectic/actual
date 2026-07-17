@@ -45,6 +45,7 @@ type ExpenseGroupProps = {
   onToggleCollapse?: ComponentProps<typeof SidebarGroup>['onToggleCollapse'];
   onShowNewCategory?: ComponentProps<typeof SidebarGroup>['onShowNewCategory'];
   onBudgetAction?: CategoryGroupMonthProps['onBudgetAction'];
+  onShowNewSubgroup?: ComponentProps<typeof SidebarGroup>['onShowNewSubgroup'];
 };
 
 export function ExpenseGroup({
@@ -64,6 +65,7 @@ export function ExpenseGroup({
   onToggleCollapse,
   onShowNewCategory,
   onBudgetAction,
+  onShowNewSubgroup,
 }: ExpenseGroupProps) {
   const dragging = dragState && dragState.item === group;
 
@@ -148,6 +150,7 @@ export function ExpenseGroup({
           onApplyBudgetTemplatesInGroup={onApplyBudgetTemplatesInGroup}
           onSortCategories={onSortCategories}
           onShowNewCategory={onShowNewCategory}
+          onShowNewSubgroup={onShowNewSubgroup}
         />
         <RenderMonths>
           {({ month }) => (
