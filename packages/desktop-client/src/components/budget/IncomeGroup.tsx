@@ -27,6 +27,8 @@ type IncomeGroupProps = {
   onShowNewCategory: (groupId: CategoryGroupEntity['id']) => void;
   onBudgetAction?: CategoryGroupMonthProps['onBudgetAction'];
   onShowNewSubgroup?: (groupId: CategoryGroupEntity['id']) => void;
+  onIndent?: () => void;
+  onOutdent?: () => void;
   onDelete?: (id: CategoryGroupEntity['id']) => void;
 };
 
@@ -42,6 +44,8 @@ export function IncomeGroup({
   onShowNewCategory,
   onBudgetAction,
   onShowNewSubgroup,
+  onIndent,
+  onOutdent,
   onDelete,
 }: IncomeGroupProps) {
   const { IncomeGroupComponent: MonthComponent } = useBudgetComponents();
@@ -68,6 +72,8 @@ export function IncomeGroup({
         onToggleCollapse={onToggleCollapse}
         onShowNewCategory={onShowNewCategory}
         onShowNewSubgroup={onShowNewSubgroup}
+        onIndent={onIndent}
+        onOutdent={onOutdent}
         onDelete={onDelete}
       />
       <RenderMonths>
