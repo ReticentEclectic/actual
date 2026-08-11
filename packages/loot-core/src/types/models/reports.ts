@@ -138,6 +138,7 @@ export type GroupedEntity = {
   totalBudgeted: number;
   categories?: GroupedEntity[];
   bucketTagNames?: string[];
+  subgroups?: GroupedEntity[];
 };
 
 export type Interval = {
