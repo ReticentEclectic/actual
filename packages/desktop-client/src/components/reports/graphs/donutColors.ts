@@ -97,6 +97,17 @@ const shadeColor = (color: string, percent: number): string => {
 };
 
 /**
+ * Recursively collect every leaf category under a group, including ones
+ * nested in subgroups. grouped-spreadsheet.ts nests a subgroup's own
+ * categories under group.subgroups rather than listing them flat, so a
+ * plain `group.categories` read silently misses anything in a subgroup.
+ */
+export const collectAllCategories = (group: GroupedEntity): GroupedEntity[] => [
+  ...(group.categories ?? []),
+  ...(group.subgroups ?? []).flatMap(collectAllCategories),
+];
+
+/**
  * Colours for a group and category donut: each group keeps its legend colour
  * and its categories get lighter shades of it.
  */
@@ -118,8 +129,11 @@ export const buildColorMap = (
 
     acc.set(group.id, groupColor);
 
-    // Fix 1: capture cats once to avoid group.categories.length on undefined
-    const cats = group.categories ?? [];
+    // Recurse into subgroups too, not just this group's own direct
+    // categories — grouped-spreadsheet.ts nests a subgroup's own
+    // categories under group.subgroups rather than listing them flat.
+    // Capture once to avoid reading `.length` on undefined.
+    const cats = collectAllCategories(group);
     cats.forEach((cat, i) => {
       if (!cat.id) return;
       const shade = 0.15 + (i / Math.max(cats.length, 1)) * 0.5;

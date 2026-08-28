@@ -24,7 +24,7 @@ import { adjustTextSize } from './adjustTextSize';
 import { DonutActiveShapeDesktop } from './DonutActiveShapeDesktop';
 import { DonutActiveShapeMobile } from './DonutActiveShapeMobile';
 import type { DonutActiveShapeProps } from './donutActiveShapeProps';
-import { buildColorMap } from './donutColors';
+import { buildColorMap, collectAllCategories } from './donutColors';
 import { renderCustomLabel } from './renderCustomLabel';
 import { showActivity } from './showActivity';
 
@@ -149,7 +149,7 @@ export function DonutGraph({
 
     const adjustedGroups = data.groupedData
       .map(group => {
-        const visibleCats = group.categories ?? [];
+        const visibleCats = collectAllCategories(group);
         return {
           ...group,
           totalAssets: visibleCats.reduce((sum, c) => sum + c.totalAssets, 0),
@@ -167,7 +167,7 @@ export function DonutGraph({
 
     return {
       adjustedGroupData: adjustedGroups,
-      flatCategories: data.groupedData.flatMap(g => g.categories ?? []),
+      flatCategories: data.groupedData.flatMap(collectAllCategories),
     };
   }, [isCategoryGroup, data.groupedData, balanceTypeOp]);
 
