@@ -8,7 +8,9 @@ import * as fs from '#platform/server/fs';
 import { logger } from '#platform/server/log';
 import * as sqlite from '#platform/server/sqlite';
 import * as monthUtils from '#shared/months';
+import { q } from '#shared/query';
 
+import { aqlQuery } from './aql';
 import * as budgetActions from './budget/actions';
 import * as budget from './budget/base';
 import * as cloudStorage from './cloud-storage';
@@ -903,5 +905,49 @@ describe('Budget shutdown', () => {
       await vi.runAllTimersAsync();
       await Promise.allSettled([rejectingPromise, closePromise]);
     }
+  });
+});
+
+describe('make-filters-from-conditions', () => {
+  test('category_group condition matches categories in a nested subgroup', async () => {
+    const { billsId, electricId } = await runMutator(async () => {
+      const billsId = await db.insertCategoryGroup({ name: 'Bills' });
+      const utilitiesId = await db.insertCategoryGroup({
+        name: 'Utilities',
+        parent_group_id: billsId,
+      });
+      const electricId = await db.insertCategory({
+        name: 'Electric',
+        cat_group: utilitiesId,
+      });
+      await db.insertAccount({ id: 'acct', name: 'Checking' });
+      await db.insertTransaction({
+        id: 'elec-trans',
+        date: '2017-01-01',
+        account: 'acct',
+        amount: -1000,
+        category: electricId,
+      });
+      return { billsId, electricId };
+    });
+
+    const { filters } = await runHandler(
+      handlers['make-filters-from-conditions'],
+      {
+        conditions: [{ field: 'category_group', op: 'is', value: billsId }],
+      },
+    );
+
+    const { data } = await aqlQuery(
+      q('transactions')
+        .filter({ $and: filters })
+        .select('id'),
+    );
+
+    // Electric's immediate group is Utilities, not Bills directly — this
+    // confirms the filter correctly walks the ancestor chain rather than
+    // matching only an exact group id.
+    expect(data.map((t: { id: string }) => t.id)).toContain('elec-trans');
+    expect(electricId).toBeDefined();
   });
 });
