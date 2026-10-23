@@ -400,6 +400,12 @@ type UncategorizedGroupEntity = Pick<
 > & {
   categories?: UncategorizedEntity[];
   uncategorized_id?: UncategorizedId;
+  // Present on every real group (from categories.grouped) via the object
+  // spread in categoryLists() below; absent (undefined) on the synthetic
+  // uncategorizedGroup, which is itself top-level. Needed by the 'Group'
+  // split in groupBySelections to tell a subgroup apart from a top-level
+  // group without pulling in the full CategoryGroupEntity shape.
+  parent_group_id?: CategoryGroupEntity['id'] | null;
 };
 
 const uncategorizedGroup: UncategorizedGroupEntity = {
@@ -440,7 +446,7 @@ export const categoryLists = (categories: {
 export const groupBySelections = (
   groupBy: string,
   categoryList: UncategorizedEntity[],
-  categoryGroup: UncategorizedEntity[],
+  categoryGroup: UncategorizedGroupEntity[],
   payees: UncategorizedEntity[],
   accounts: UncategorizedEntity[],
 ): [
@@ -460,28 +466,51 @@ export const groupBySelections = (
       groupByLabel = 'category';
       break;
     case 'Group':
-      groupByList = categoryGroup.map(group => {
-        return {
-          ...group,
-          id: group.id,
-          name: group.name,
-          hidden: group.hidden,
-        };
-      });
+      // This is a flat, single-ring split with no nesting concept -
+      // unlike CategoryGroup below, there's nowhere for a subgroup's
+      // total to render as anything other than a sibling row. Since a
+      // parent's own total already rolls up every descendant subgroup
+      // (see matchingGroupIdsByItem in custom-spreadsheet.ts), including
+      // subgroups here too would double-count their spend: once inside
+      // the parent's rollup, again as their own row. So only real
+      // top-level groups (no parent_group_id) get a row; a subgroup's
+      // spend is still represented, just folded into its ancestor's
+      // total rather than broken out. Category+Group is the split for
+      // "break subgroups out visually" (see the isCategoryGroup path in
+      // DonutGraph.tsx and createGroupedSpreadsheet).
+      groupByList = categoryGroup
+        .filter(group => group.parent_group_id == null)
+        .map(group => {
+          return {
+            ...group,
+            id: group.id,
+            name: group.name,
+            hidden: group.hidden,
+          };
+        });
       groupByLabel = 'categoryGroup';
       break;
-    // CategoryGroup uses category-level data from createCustomSpreadsheet.
-    // The group-level data comes from groupedData (createGroupedSpreadsheet).
-    // This case just prevents the default throw so the spreadsheet doesn't error.
+    // CategoryGroup uses tree-rendered group-level data from
+    // createGroupedSpreadsheet (groupedData) for the actual donut/table
+    // rendering - this split is gated to DonutGraph only (see
+    // disabledList.ts), and DonutGraph's two-ring mode reads groupedData,
+    // never this groupByList. What *does* still consume this flat list:
+    // the legend, and the aggregate totals (totalAssets/totalDebts/etc)
+    // shown in the report summary line. Both need the same top-level-only
+    // filter as 'Group' above, for the same reason - a parent's total
+    // already rolls up its subgroups, so including subgroups here too
+    // double-counts their spend in the legend and in the summary total.
     case 'CategoryGroup':
-      groupByList = categoryGroup.map(group => {
-        return {
-          ...group,
-          id: group.id,
-          name: group.name,
-          hidden: group.hidden,
-        };
-      });
+      groupByList = categoryGroup
+        .filter(group => group.parent_group_id == null)
+        .map(group => {
+          return {
+            ...group,
+            id: group.id,
+            name: group.name,
+            hidden: group.hidden,
+          };
+        });
       groupByLabel = 'categoryGroup';
       break;
     case 'Payee':
