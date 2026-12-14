@@ -62,6 +62,7 @@ import { CalendarCard } from './reports/CalendarCard';
 import { CashFlowCard } from './reports/CashFlowCard';
 import { CrossoverCard } from './reports/CrossoverCard';
 import { CustomReportListCards } from './reports/CustomReportListCards';
+import { DebtHistoryCard } from './reports/DebtHistoryCard';
 import { FormulaCard } from './reports/FormulaCard';
 import { MarkdownCard } from './reports/MarkdownCard';
 import { MissingReportCard } from './reports/MissingReportCard';
@@ -628,6 +629,10 @@ export function Overview({ dashboard }: OverviewProps) {
                               text: t('Net worth graph'),
                             },
                             {
+                              name: 'debt-history-card' as const,
+                              text: t('Debt history'),
+                            },
+                            {
                               name: 'crossover-card' as const,
                               text: t('Crossover point'),
                             },
@@ -856,6 +861,15 @@ export function Overview({ dashboard }: OverviewProps) {
                             widgetId={item.i}
                             isEditing={isEditing}
                             accounts={accounts}
+                            meta={widget.meta}
+                            onMetaChange={newMeta =>
+                              onMetaChange(item, newMeta)
+                            }
+                          />
+                        ) : widget.type === 'debt-history-card' ? (
+                          <DebtHistoryCard
+                            widgetId={item.i}
+                            isEditing={isEditing}
                             meta={widget.meta}
                             onMetaChange={newMeta =>
                               onMetaChange(item, newMeta)

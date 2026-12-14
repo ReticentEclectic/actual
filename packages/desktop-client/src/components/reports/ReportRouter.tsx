@@ -12,6 +12,7 @@ import { Calendar } from './reports/Calendar';
 import { CashFlow } from './reports/CashFlow';
 import { Crossover } from './reports/Crossover';
 import { CustomReport } from './reports/CustomReport';
+import { DebtHistory } from './reports/DebtHistory';
 import { Formula } from './reports/Formula';
 import { MonteCarlo } from './reports/monte-carlo/MonteCarlo';
 import { NetWorth } from './reports/NetWorth';
@@ -54,6 +55,22 @@ export function ReportRouter() {
         element={
           <ReportBoundary>
             <NetWorth />
+          </ReportBoundary>
+        }
+      />
+      <Route
+        path="/debt-history"
+        element={
+          <ReportBoundary>
+            <DebtHistory />
+          </ReportBoundary>
+        }
+      />
+      <Route
+        path="/debt-history/:id"
+        element={
+          <ReportBoundary>
+            <DebtHistory />
           </ReportBoundary>
         }
       />

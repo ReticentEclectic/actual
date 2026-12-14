@@ -1,106 +1,123 @@
 # Carrying Debt
 
-When you have an outstanding negative balance that you are unable to pay in full you are "carrying debt". We highly recommend that you do _not_ do this for any new spending as it becomes super easy to accidentally fall deeper into debt. Instead, we recommend that you follow the [Within the Budget](./index.md) strategy for any new credit card purchases. In case you're already carrying a negative balance on a credit card, this page will outline how to safely manage the debt without having to worry about going into more debt.
+When you have an outstanding negative balance that you are unable to pay in full, you are "carrying debt". We highly recommend that you do _not_ do this for any new spending, as it becomes easy to fall deeper into debt. Instead, follow the [Within the Budget](./index.md) strategy for new credit card purchases.
 
-Always prioritize that your actual expense categories are funded before allocating money to paying down the debt. This will allow you to ensure that you're paying it off in a sustainable manner without accidentally incurring more of it over time.
+If you already carry a balance, Actual can track that debt for you without moving purchases out of their real spending categories. That keeps category reports accurate while you pay the card down.
 
-:::note
+Always fund your actual expense categories before you assign money to debt payments. That keeps the payoff plan sustainable.
 
-To make it easier to follow along, the examples with screenshots are at the end.
+## Enable Debt Tracking
 
-This step-by-step guide is based on entering transactions manually and clearing and reconciling accounts from a monthly statement. It's too easy to spend aimlessly when you sync all your purchases. Manual entry and reconciliation keeps you in touch with your spending and associated accounts. When you have paid off your debt, you can link up your card(s) and reconcile from a bank sync.
+Debt tracking lives on the credit card account itself.
 
-:::
+1. Open the credit card account.
+2. Open the account menu (three-dot menu) and choose **Enable debt tracking**.
+3. Follow the wizard:
+   - **Rebuild from history** when you have been categorizing purchases normally and want Actual to estimate past unfunded card spend.
+   - **Seed from a debt category** when you already used a manual debt category (see [Migrating From Manual Debt Categories](#migrating-from-manual-debt-categories)).
+   - **Set a starting amount** when you need to enter the current owed balance yourself (for example, after an opening balance that history cannot explain).
 
-## Let's Pay Off that Debt!
-
-Before we get started, check the settings for your Credit Card accounts to make it easy to see everything that's going on and we are on the same page:
-
-- Using the 3-dot menu on the right of the account page, choose **Manage table columns** and turn on the following columns, then click **Save**:
-  - Running balance
-  - Cleared
-
-    <img width="860" alt="The account menu with Manage table columns highlighted" src="/img/budgeting/credit-cards/carrying-debt-account-menu@2x.webp" />
-
-    <img width="512" alt="The Table columns dialog with Running balance and Cleared turned on" src="/img/budgeting/credit-cards/carrying-debt-table-columns@2x.webp" />
-
-- Reconciled transactions are shown unless you have hidden them. If the 3-dot menu shows **Show reconciled transactions**, choose it.
-
-- Check that the _pills_ showing "Cleared total" and "Uncleared total" are showing under the account name.
-  - To show the pills, hover over the account balance under the account name and press the expand >> arrows.
-
-    <img width="860" alt="The account header with the expand arrows next to the balance highlighted" src="/img/budgeting/credit-cards/carrying-debt-balance-arrows@2x.webp" />
-    <br />
-    <img width="860" alt="The account header with the Cleared total and Uncleared total pills highlighted" src="/img/budgeting/credit-cards/carrying-debt-balance-expanded@2x.webp" />
-
-<br />
-
-- When we use the "Uncleared total" or account "Balance" from Actual we will use the absolute value, the positive value without the (-) sign. So, if Actual shows "Uncleared total: -2553.86", then we will use 2553.86.
-- For our purposes here, we will be paying the credit card from a checking account.
-- While you are paying off your credit card(s), it is best to use a debit card or cash. If that is not possible, and you have a card with no debt, use that one to make new purchases so you can pay it in full every month using [Paying in Full - Within the Budget](./paying-in-full.md) and work to pay off another. In any case, use _**only one credit card**_ for new purchases and pay off the one with the highest interest first.
-- We recommend doing this On Budget. If you will not use the card again after it's completely paid off and you have received a statement with a $0 balance, you can [close](../../accounts/index.md#closing-or-deleting-an-account) the account.
-
-### Setting Up Actual Budget for Credit Card Debt
-
-- Create a **Credit Card Debt** Category Group
-- Create a separate **Bank Card Debt** category in the group for each card carrying debt. Set them all to _Rollover Overspending_. In our example below, we used **Citi Card Debt** and **DEMO Card Debt**.
-  - To set _Rollover Overspending_, click on the category's Balance and choose it. A little arrow will now show next to the Balance. When you are rolling over overspending, the negative Budget Balance won't be reflected in your "To Budget" amount. Negative credit card account balances are already subtracted from your "Available funds" On Budget, we don't want to subtract them twice!
-- For each credit card account, input a starting balance equal to the **total** amount owed. Include all transactions to date, as if you wanted to close the account. This starting balance goes in the "Payment" column. Change the category on this starting balance to **Bank Card Debt**.
-- Remember, categorize _any_ purchase that will not be paid for at the next statement as **Bank Card Debt** as it will add to the outstanding debt.
+Once tracking is on, the account shows **Tracked debt**, an optional **Minimum payment**, **Extra paid this cycle**, and a short **Recent debt history** list.
 
 :::note
 
-If you have been paying the statement balance in full every month, but need to incur debt for an emergency purchase enter the transaction normally, but categorize it as **Bank Card Debt**. Use the note field for a note or tag as to why. You can even use a split transaction if you only need to incur debt on part of the purchase!
+Rollover Overspending is no longer needed for overspend that belongs to a debt-tracked card. Actual moves that portion into tracked debt instead of charging it against next month's Available funds a second time.
 
 :::
 
-### Monthly Workflow
+## Budget Payments in Debt Owed
 
-#### All Cards with Debt
+When an account has tracked debt, a **Debt Owed** group appears on the budget. Each debt-tracked card with a balance gets a leaf in that group.
 
-- You must make Minimum Payments.
-- Credit card banks calculate the Minimum Payment by adding 1-3% of the Statement Balance to the Interest & Fees. As you can see, paying only the minimum can mean staying in debt for many years!
-- At the beginning of the month, assign the expected Minimum Payment amount to the **Budgeted** column for each **Bank Card Debt** category. One easy way to calculate the Minimum Payment is to use the one from the last statement.
-- Each month when you do your budgeting, _after_ you've accounted for all necessary expense categories, _including_ the minimum payments on each credit card in the **Credit Card Debt** Group, you can add extra to the credit card you want to pay off. Choose to pay off the card with the highest interest rate first. In the **Budgeted** column, **Add** the extra amount to the Minimum Payment you assigned earlier. For example, if your expected Minimum Payment is $113.23 and you want to pay an extra $100, change your **Budgeted** column to 213.23 for that card debt category.
+1. Each month, budget at least the statement minimum payment to that card's Debt Owed row.
+2. After necessary expense categories are funded, add extra to the card you want to pay down first (usually the highest interest rate).
+3. In Envelope budgeting, money assigned to Debt Owed comes from **To Budget**, just like any other expense category.
 
-#### Cards with Original Debt and No New Purchases {#debt-no-new}
+Debt Owed is not a real category. It only holds payment intent, so it does not appear in category reports.
 
-- If you are _not_ paying off the debt on this card:
-  - When your statement arrives, create the Interest & Fees transaction in the Credit Card account and categorize it to **Bank Card Debt**.
-  - [Reconcile](../../accounts/reconciliation.md) your account.
-  - Make sure the amount in the **Budgeted** column for **Bank Card Debt** is at least the statement Minimum Payment. If you need to add to it to reach the Minimum Payment, _cover_ any overspending by transferring from another category with a positive balance.
-  - Use _Make Transfer_ to transfer the amount in the **Budgeted** column from your Checking account to the Credit Card account. Send that amount to the Credit Card Bank to pay your bill.
-- If you _are_ paying off the debt:
-  - When your statement arrives, create the Interest & Fees transaction in the Credit Card account and categorize it to **Bank Card Debt**.
-  - [Reconcile](../../accounts/reconciliation.md) your account.
-  - Make sure the amount in the **Budgeted** category is higher than the statement Minimum Payment. One day your Minimum Payment will pay off the card completely! Happy Day!
-  - Use _Make Transfer_ to transfer the amount in the **Budgeted** column from your Checking account to the Credit Card account. Send that amount to the Credit Card Bank to pay your bill.
+## Categorize New Purchases Normally
 
-#### Cards with New Purchases and Original Debt - Following the [Paying in Full - Within the Budget](./paying-in-full.md) Strategy {#debt-with-new}
+Keep categorizing new purchases to their real categories — Groceries, Clothing, Transit, and so on — as long as those categories have available funds.
 
-- During the month, enter your New Purchases and Return Credits as they occur. Categorize them to a Budget category that has a positive Balance, "Groceries", "Clothes", "Transit", etc.
-- When your statement arrives, find the following information:
-  - New Balance, Minimum Payment, Interest & Fees, Returns/Credits and New Purchases. We will use this information to reconcile and calculate your payment.
-  - In the Credit Card account, create a transaction for Interest & Fees and categorize it to **Bank Card Debt**.
-  - [Reconcile](../../accounts/reconciliation.md) the account. Clear each and every transaction with your statement, including the Interest & Fees and Return Credits. Fix any problems before you move on. We do not advocate using a Reconciliation Transaction to fix any problems, especially when you are carrying debt. Before you "complete" the reconciliation, you can add up your cleared purchases and make sure the sum matches the "New Purchases" amount from your statement. The first month will be the most difficult - it will get easier!
-- Looking at your statement, the very least amount you need to pay to not increase your debt is the Interest & Fees and your New Purchases minus the Return Credits. Remember, you accounted for and funded the interest at the beginning of the month when you budgeted for the expected Minimum Payment and you were setting aside funds to pay for New Purchases each time you categorized them! You can pay for them all without worry.
-  - If you are _not_ paying off any original debt on this card, make sure the **Budgeted** column is at least the Minimum Payment. The Minimum Payment you budgeted for at the beginning of the month should have this covered. If the Minimum Payment is more than you expected due to Interest or Fees, add an amount to the **Budgeted** column to equal the statement Minimum Payment. _Cover_ any additions to the **Budgeted** amount by transferring from another category with a positive balance.
-  - If you _are_ paying off the debt on this card, make sure the current **Budgeted** column is more than the Minimum Payment. It should be at least the sum of the Interest & Fees plus the extra amount you want to pay off, but it will probably be a bit more and that's OK!
-- Now let's calculate your payment.
-  - Your payment is the sum of the New Purchases from your statement (minus any return credits) plus the "Uncleared total" from Actual plus the amount in the **Budgeted** column of **Bank Card Debt**.
-  - This is the same as the difference between the Account Balance in Actual and the Category Balance of **Bank Card Debt**.
+- Funded card spend stays in the category and does not increase tracked debt.
+- Unfunded card spend increases **Tracked debt** for that account. The purchase category does not change.
+- Interest and fees on the card also increase tracked debt when they are not covered by budgeted funds.
+
+This is the main improvement over the older manual approach: your spending reports stay honest while debt is tracked separately.
+
+## Make a Debt Payment
+
+1. Budget the payment amount in the card's Debt Owed row (if you have not already).
+2. Transfer that amount from your checking (or other funding) account to the credit card.
+3. Mark the transfer as a **Debt payment** when prompted, or with the debt-payment action on the transfer.
+
+A debt payment reduces **Tracked debt** (down to zero) and brings the card balance closer to zero. Same-budget transfers stay categoryless, as other on-budget transfers do.
+
+## Refunds
+
+- A refund in the **same month** as the original spend re-runs that month's debt math, so tracked debt usually drops automatically.
+- A refund in a **later month**, after you already budgeted payment money in Debt Owed, reduces tracked debt and returns the freed Debt Owed dollars to **To Budget** (Envelope) or unassigns them (Tracking).
+
+## Track Progress Over Time
+
+- On the account page, use **Recent debt history** for month-by-month snapshots of that card.
+- On the Reports dashboard, add a **Debt history** widget to see total tracked debt across debt-tracking accounts over time.
+
+Category reports (custom reports, spending analysis, and similar) continue to group by the categories on your transactions. Debt tracking does not move spend into a debt category.
+
+## Migrating From Manual Debt Categories
+
+If you already followed the older "Credit Card Debt" category workaround:
+
+1. Enable debt tracking on the card and choose **Seed from a debt category**.
+2. Pick the category that held the outstanding debt balance.
+3. Actual sets tracked debt from that category's current balance. Historical transaction categories are left alone.
+4. Stop budgeting into the old debt category. Hide or delete it once you are comfortable with Debt Owed.
+5. Turn off Rollover Overspending on that old category if it is still enabled.
+
+## Manual Debt Categories (Legacy Workaround)
+
+Prefer [Enable Debt Tracking](#enable-debt-tracking) whenever you can. The steps below remain for budgets that cannot use debt tracking yet, or for readers of older guides.
+
+:::note
+
+This workaround recategorizes debt into dedicated categories with Rollover Overspending so negatives do not double-hit Available. That approach distorts category reports. Use it only when first-class debt tracking is unavailable.
+
+:::
+
+### Set Up Manual Debt Categories
+
+- Create a **Credit Card Debt** category group.
+- Create a separate **Bank Card Debt** category for each card carrying debt. Set each to _Rollover Overspending_ (click the category Balance and choose it). Negative credit card account balances are already subtracted from On Budget funds — without Rollover, those amounts would be subtracted twice.
+- For each credit card account, enter a starting balance equal to the total amount owed, and categorize that starting balance to the matching debt category.
+- Categorize any purchase you will not pay at the next statement to the debt category as well.
+
+### Monthly Workflow With Manual Categories
+
+#### Cards With Original Debt and No New Purchases {#debt-no-new}
+
+- When the statement arrives, create the Interest & Fees transaction and categorize it to the debt category.
+- [Reconcile](../../accounts/reconciliation.md) the account.
+- Budget at least the statement minimum payment to the debt category. Cover any shortfall from another category if needed.
+- Use _Make Transfer_ to move the budgeted amount from checking to the card, then send that payment to the bank.
+
+#### Cards With New Purchases and Original Debt {#debt-with-new}
+
+- During the month, categorize new purchases to funded budget categories when you can pay them in full with the [Within the Budget](./paying-in-full.md) strategy.
+- When the statement arrives, enter Interest & Fees on the debt category, reconcile, then calculate the payment as:
+  - New Purchases (minus returns) + Uncleared total (absolute value) + Budgeted amount on the debt category
+  - Or the difference between the account balance and the debt category balance
+- Transfer and pay at least the statement minimum.
 
 :::warning
 
-If the calculated payment is less than the statement Minimum Payment, you _**must**_ make the statement Minimum Payment! In this rare case, add an amount to the **Budgeted** column so your resulting payment adds up to at least the statement Minimum Payment. _Cover_ any additions to the **Budgeted** amount by transferring from another category with a positive balance.
+If the calculated payment is less than the statement minimum payment, you _must_ make the statement minimum. Add enough to the debt category Budgeted amount and cover it from another category if needed.
 
 :::
 
-- Use _Make Transfer_ to transfer the calculated amount from your Checking account to the Credit Card account. Send that amount to the Credit Card Bank to pay your bill.
+### Examples (Legacy Manual Categories)
 
-One day you won't need to add any extra to pay the credit card bill in full! Happy Day! Keep on paying at least your statement balance every month and soon you will gain back your Grace Period and stop accruing interest on new purchases! Follow the [Paying in Full - Within the Budget](./paying-in-full.md) strategy and you will never carry debt or pay credit card interest again.
-
-### Examples:
+The screenshots below show the older manual category workflow.
 
 At the beginning of August we budget for the expected Minimum Payments as part of our necessary expenses. After all of our expenses are accounted for, we have $202.29 leftover and we decide to add $200 extra to our Citibank Credit Card. We add $200 to our $90 expected Minimum Payment. The $2.29 we Hold for next Month.
 

@@ -31,6 +31,7 @@ const ALL_WIDGET_TYPES = allWidgetTypes(
   'sankey-card',
   'balance-forecast-card',
   'age-of-money-card',
+  'debt-history-card',
   'monte-carlo-card',
 );
 
