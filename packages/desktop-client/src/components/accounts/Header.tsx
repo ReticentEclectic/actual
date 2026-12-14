@@ -53,6 +53,7 @@ import { useSyncServerStatus } from '#hooks/useSyncServerStatus';
 import type { TableRef } from './Account';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
+import { DebtAccountSummary } from './DebtAccountSummary';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
 
 type AccountHeaderProps = {
@@ -319,6 +320,8 @@ export function AccountHeader({
               isFiltered={isFiltered}
               filteredAmount={filteredAmount}
             />
+
+            {account && <DebtAccountSummary account={account} />}
           </View>
 
           <BalanceHistoryGraph
@@ -742,7 +745,9 @@ type AccountMenuProps = {
       | 'toggle-reconciled'
       | 'toggle-net-worth-chart'
       | 'manage-columns'
-      | 'account-group',
+      | 'account-group'
+      | 'enable-debt-tracking'
+      | 'disable-debt-tracking',
   ) => void;
 };
 
@@ -786,6 +791,21 @@ function AccountMenu({
           name: 'account-group',
           text: t('Set account group'),
         },
+        ...(account && !account.offbudget && !account.closed
+          ? account.debt_tracking
+            ? [
+                {
+                  name: 'disable-debt-tracking',
+                  text: t('Disable debt tracking'),
+                } as const,
+              ]
+            : [
+                {
+                  name: 'enable-debt-tracking',
+                  text: t('Enable debt tracking'),
+                } as const,
+              ]
+          : []),
         {
           name: 'toggle-reconciled',
           text: showReconciled

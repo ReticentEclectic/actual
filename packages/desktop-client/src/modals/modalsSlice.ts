@@ -84,6 +84,13 @@ export type Modal =
       };
     }
   | {
+      name: 'enable-debt-tracking';
+      options: {
+        accountId: AccountEntity['id'];
+        accountName: string;
+      };
+    }
+  | {
       name: 'account-group-menu';
       options: {
         groupId: AccountGroupEntity['id'];

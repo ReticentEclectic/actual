@@ -17,12 +17,17 @@ import * as budget from './base';
 import * as cleanupGroupActions from './cleanup-groups';
 import * as cleanupActions from './cleanup-template';
 import {
+  disableDebtTracking,
   enableDebtTrackingFromCategory,
   enableDebtTrackingFromHistory,
+  getDebtAccountMeta,
+  getDebtHistory,
   getDebtTrackedAccountIds,
+  getExtraPaidThisCycle,
   seedDebtFromOpeningBalance,
   seedTrackedDebt,
   setDebtBudget,
+  setDebtMinimumPayment,
 } from './debt';
 import * as goalActions from './goal-template';
 import { sortCategories } from './sort-categories';
@@ -148,6 +153,11 @@ export type BudgetHandlers = {
   'debt/enable-from-category': typeof enableDebtTrackingFromCategory;
   'debt/seed-from-opening-balance': typeof seedDebtFromOpeningBalance;
   'debt/set-budget': typeof setDebtBudget;
+  'debt/set-minimum': typeof setDebtMinimumPayment;
+  'debt/get-meta': typeof getDebtAccountMetaHandler;
+  'debt/get-history': typeof getDebtHistoryHandler;
+  'debt/get-extra-paid': typeof getExtraPaidHandler;
+  'debt/disable': typeof disableDebtTracking;
 };
 
 export const app = createApp<BudgetHandlers>();
@@ -286,6 +296,35 @@ app.method(
   mutator(undoable(seedDebtFromOpeningBalance)),
 );
 app.method('debt/set-budget', mutator(undoable(setDebtBudget)));
+app.method('debt/set-minimum', mutator(undoable(setDebtMinimumPayment)));
+app.method('debt/get-meta', getDebtAccountMetaHandler);
+app.method('debt/get-history', getDebtHistoryHandler);
+app.method('debt/get-extra-paid', getExtraPaidHandler);
+app.method('debt/disable', mutator(undoable(disableDebtTracking)));
+
+async function getDebtAccountMetaHandler({ accountId }: { accountId: string }) {
+  return getDebtAccountMeta(accountId);
+}
+
+async function getDebtHistoryHandler({
+  accountId,
+  month,
+}: {
+  accountId: string;
+  month?: string | number;
+}) {
+  return getDebtHistory(accountId, month);
+}
+
+async function getExtraPaidHandler({
+  accountId,
+  month,
+}: {
+  accountId: string;
+  month?: string;
+}) {
+  return getExtraPaidThisCycle(accountId, month ?? monthUtils.currentMonth());
+}
 
 // Server must return AQL entities not the raw DB data
 async function getCategories({ hidden }: { hidden?: boolean } = {}) {

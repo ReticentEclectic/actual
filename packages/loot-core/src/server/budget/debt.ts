@@ -136,6 +136,122 @@ export function setDebtBudget({
   });
 }
 
+/**
+ * Read per-account debt metadata (minimum payment, etc.).
+ */
+export async function getDebtAccountMeta(
+  accountId: AccountEntity['id'],
+): Promise<db.DbDebtAccountMeta | null> {
+  return (
+    (await db.first<db.DbDebtAccountMeta>(
+      `SELECT * FROM debt_account_meta WHERE id = ? AND tombstone = 0`,
+      [accountId],
+    )) ?? null
+  );
+}
+
+/**
+ * Upsert the manual minimum payment due for an account (v1 UI source).
+ */
+export async function setDebtMinimumPayment({
+  accountId,
+  minimumPayment,
+  month = monthUtils.currentMonth(),
+}: {
+  accountId: AccountEntity['id'];
+  minimumPayment: number | null;
+  month?: string;
+}): Promise<db.DbDebtAccountMeta> {
+  const account = await db.getAccount(accountId);
+  if (!account) {
+    throw new Error(`Account ${accountId} not found`);
+  }
+
+  const safeMinimum =
+    minimumPayment == null
+      ? null
+      : safeNumber(Math.max(0, Math.round(minimumPayment)));
+  const dbMonth = toDbMonth(month);
+
+  const existing = await db.first<db.DbDebtAccountMeta>(
+    `SELECT * FROM debt_account_meta WHERE id = ?`,
+    [accountId],
+  );
+
+  if (existing) {
+    await db.update('debt_account_meta', {
+      id: accountId,
+      minimum_payment: safeMinimum,
+      minimum_payment_month: safeMinimum == null ? null : dbMonth,
+      tombstone: 0,
+    });
+  } else {
+    await db.insert('debt_account_meta', {
+      id: accountId,
+      minimum_payment: safeMinimum,
+      minimum_payment_month: safeMinimum == null ? null : dbMonth,
+      tombstone: 0,
+    });
+  }
+
+  const meta = await getDebtAccountMeta(accountId);
+  if (!meta) {
+    throw new Error(`Failed to read debt_account_meta for ${accountId}`);
+  }
+  return meta;
+}
+
+/**
+ * Turn off debt tracking for an account. Leaves historical `debt_history`
+ * and `debt_budgets` rows intact for audit / re-enable.
+ */
+export async function disableDebtTracking({
+  accountId,
+}: {
+  accountId: AccountEntity['id'];
+}): Promise<void> {
+  const account = await db.getAccount(accountId);
+  if (!account) {
+    throw new Error(`Account ${accountId} not found`);
+  }
+
+  await db.updateAccount({
+    id: accountId,
+    debt_tracking: 0,
+  });
+}
+
+/**
+ * Debt payments posted this month onto the account (positive cents).
+ */
+export function getDebtPaymentsForMonth(
+  accountId: AccountEntity['id'],
+  month: string,
+): number {
+  const { start, end } = monthUtils.bounds(month);
+  const rows = db.runQuery<{ amount: number | null }>(
+    `SELECT SUM(amount) as amount FROM v_transactions_internal_alive t
+     WHERE t.date >= ${start} AND t.date <= ${end}
+       AND t.account = '${accountId}' AND t.is_debt_payment = 1`,
+    [],
+    true,
+  );
+  return Math.max(0, rows[0]?.amount || 0);
+}
+
+/**
+ * Extra paid this cycle: debt payments beyond the Debt Owed budgeted
+ * amount for the month (`max(0, payments − budgeted)`).
+ */
+export function getExtraPaidThisCycle(
+  accountId: AccountEntity['id'],
+  month: string = monthUtils.currentMonth(),
+): number {
+  const budgeted = getDebtBudget({ account: accountId, month });
+  const payments = getDebtPaymentsForMonth(accountId, month);
+  return Math.max(0, payments - budgeted);
+}
+
 /** On-budget accounts with debt tracking enabled (sorted by id). */
 export function getDebtTrackedAccountIds(): string[] {
   const rows = db.runQuery<{ id: string }>(
