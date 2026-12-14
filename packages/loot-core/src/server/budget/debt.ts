@@ -1,7 +1,8 @@
 /**
  * Clamp helpers, monthly `debt_history` snapshotting, accrual,
- * toggle-on seeding, and Debt Owed (`debt_budgets`) sheet cells for
- * the first-class `tracked_debt` primitive.
+ * toggle-on seeding, Debt Owed (`debt_budgets`) sheet cells, refund
+ * settlement, and partitioned carryover coexistence for the first-class
+ * `tracked_debt` primitive.
  *
  * Invariant: tracked debt is never negative and never exceeds the
  * account's owed balance (`max(0, -balance)`). Writers must apply this
@@ -15,7 +16,14 @@
  * Non-debt-account spend consumes category capacity first (waterfill);
  * the remainder attributable to debt-tracked accounts accrues. That
  * portion is excluded from envelope `last-month-overspent` so Available
- * is not double-hit.
+ * is not double-hit. When category carryover is on, the same debt
+ * portion is excluded from the carried leftover (partitioned coexistence).
+ *
+ * Refunds: same-cycle refunds net into monthly spend so accrual reverses
+ * cleanly. Later-cycle refunds (positive categorized spend while prior
+ * `tracked_debt` remains) reduce running debt and release Debt Owed
+ * budgeted dollars back to To Budget (envelope) / unassign (tracking),
+ * capped at `min(refund, debt_reduction, debt_budgets.amount)`.
  *
  * Seeding: shared `debt/seed` API used by toggle-on Case A/B, opening-
  * balance, manual override, and (later) YNAB import. When
@@ -126,6 +134,8 @@ export function setDebtBudget({
     [id],
   );
   if (existing) {
+    // User edits set the effective budgeted amount; leave refund_release
+    // so settle only applies deltas when refunds change.
     return db.update('debt_budgets', { id, amount: safeAmount });
   }
   return db.insert('debt_budgets', {
@@ -133,6 +143,7 @@ export function setDebtBudget({
     month: dbMonth,
     account,
     amount: safeAmount,
+    refund_release: 0,
   });
 }
 
@@ -584,6 +595,57 @@ export function getCategoryAccountSpendForMonth(
   return byCategory;
 }
 
+/**
+ * Carry-in for a category, excluding debt-attributed overspend when the
+ * previous month used rollover. Prevents double-counting with `tracked_debt`.
+ */
+export function carryInExcludingDebtOverspend({
+  categoryId,
+  prevMonth,
+  prevSheetName,
+  prevCarryover,
+  prevLeftover,
+  prevLeftoverPos = 0,
+  budgetType,
+}: {
+  categoryId: string;
+  prevMonth: string;
+  prevSheetName: string;
+  prevCarryover: unknown;
+  prevLeftover: unknown;
+  prevLeftoverPos?: unknown;
+  budgetType: string;
+}): number {
+  if (!prevCarryover) {
+    if (budgetType === 'envelope') {
+      return Number(prevLeftoverPos) || 0;
+    }
+    return 0;
+  }
+
+  const leftover = Number(prevLeftover) || 0;
+  if (leftover >= 0) {
+    return leftover;
+  }
+
+  const prevBudgeted = number(
+    sheet.get().getCellValue(prevSheetName, `budget-${categoryId}`),
+  );
+  const prevSpent = number(
+    sheet.get().getCellValue(prevSheetName, `sum-amount-${categoryId}`),
+  );
+  // leftover = budgeted + spent + carryIn ⇒ invert for prior carry-in input.
+  const prevCarryInForDebt = leftover - prevBudgeted - prevSpent;
+  const debtExcluded = computeCategoryDebtExcludedOverspend(
+    categoryId,
+    prevMonth,
+    prevBudgeted,
+    prevCarryInForDebt,
+  );
+  // debtExcluded is positive cents; adding it softens the carried negative.
+  return leftover + debtExcluded;
+}
+
 function readCarryIn(
   categoryId: string,
   prevSheetName: string,
@@ -594,18 +656,20 @@ function readCarryIn(
     .getCellValue(prevSheetName, `carryover-${categoryId}`);
   const prevLeftover =
     sheet.get().getCellValue(prevSheetName, `leftover-${categoryId}`) ?? 0;
+  const prevLeftoverPos =
+    sheet.get().getCellValue(prevSheetName, `leftover-pos-${categoryId}`) ?? 0;
+  const raw = prevSheetName.replace(/^budget/, '');
+  const prevMonth = `${raw.slice(0, 4)}-${raw.slice(4)}`;
 
-  if (budgetType === 'envelope') {
-    if (prevCarryover) {
-      return Number(prevLeftover) || 0;
-    }
-    const prevLeftoverPos =
-      sheet.get().getCellValue(prevSheetName, `leftover-pos-${categoryId}`) ??
-      0;
-    return Number(prevLeftoverPos) || 0;
-  }
-
-  return prevCarryover ? Number(prevLeftover) || 0 : 0;
+  return carryInExcludingDebtOverspend({
+    categoryId,
+    prevMonth,
+    prevSheetName,
+    prevCarryover,
+    prevLeftover,
+    prevLeftoverPos,
+    budgetType,
+  });
 }
 
 /**
@@ -644,6 +708,101 @@ function sumDebtPaymentsForMonth(accountId: string, month: string): number {
     [accountId],
   );
   return row?.amount ?? 0;
+}
+
+/**
+ * Positive categorized amounts on a debt-tracked account for a month
+ * (refunds / returns). Same-cycle refunds also net into spend used by
+ * accrual; later-cycle credits against prior `tracked_debt` are handled
+ * separately via {@link laterCycleRefundAgainstPrior}.
+ */
+export function sumCategorizedRefundsForMonth(
+  accountId: string,
+  month: string,
+): number {
+  const { start, end } = monthUtils.bounds(month);
+  const row = db.firstSync<{ amount: number | null }>(
+    `SELECT SUM(t.amount) AS amount
+       FROM v_transactions_internal_alive t
+       LEFT JOIN categories c ON c.id = t.category
+      WHERE t.account = ?
+        AND t.category IS NOT NULL
+        AND c.is_income = 0
+        AND t.amount > 0
+        AND t.date >= ${start} AND t.date <= ${end}`,
+    [accountId],
+  );
+  return row?.amount ?? 0;
+}
+
+/**
+ * How much of a month's categorized refunds should reduce prior-cycle
+ * `tracked_debt`. Same-cycle refunds are already netted into monthly
+ * accrual, so only the portion up to the prior baseline is applied here.
+ */
+export function laterCycleRefundAgainstPrior(
+  baselineDebt: number,
+  monthRefunds: number,
+): number {
+  return Math.min(Math.max(0, baselineDebt), Math.max(0, monthRefunds));
+}
+
+/**
+ * Release Debt Owed budgeted dollars after a later-cycle refund.
+ * Cap: `min(refundApplied, debt_budgets.amount + prior release)`.
+ * Idempotent via `refund_release` delta tracking — reducing `amount`
+ * returns money to To Budget (envelope) / unassigns (tracking).
+ */
+export async function applyDebtBudgetRefundRelease({
+  accountId,
+  month,
+  refundApplied,
+}: {
+  accountId: AccountEntity['id'];
+  month: string;
+  refundApplied: number;
+}): Promise<{ released: number; amount: number }> {
+  const id = debtBudgetId(month, accountId);
+  const row = db.firstSync<
+    Pick<db.DbDebtBudget, 'id' | 'amount' | 'refund_release'>
+  >(`SELECT id, amount, refund_release FROM debt_budgets WHERE id = ?`, [id]);
+
+  if (!row) {
+    return { released: 0, amount: 0 };
+  }
+
+  const prevRelease = row.refund_release || 0;
+  const currentAmount = row.amount || 0;
+  // Cap release to what was originally assigned (effective + already released).
+  const originalAssigned = currentAmount + prevRelease;
+  const newRelease = Math.min(Math.max(0, refundApplied), originalAssigned);
+  const delta = newRelease - prevRelease;
+
+  if (delta === 0) {
+    return { released: newRelease, amount: currentAmount };
+  }
+
+  const newAmount = Math.max(0, currentAmount - delta);
+  await db.update('debt_budgets', {
+    id: row.id,
+    amount: newAmount,
+    refund_release: newRelease,
+  });
+
+  const spreadsheet = sheet.get();
+  if (spreadsheet) {
+    const sheetName = monthUtils.sheetForMonth(month);
+    if (
+      spreadsheet.hasCell(resolveName(sheetName, `debt-budget-${accountId}`))
+    ) {
+      spreadsheet.set(
+        resolveName(sheetName, `debt-budget-${accountId}`),
+        newAmount,
+      );
+    }
+  }
+
+  return { released: newRelease, amount: newAmount };
 }
 
 /**
@@ -1037,6 +1196,7 @@ async function settleDebtAccrualNow(
   }
 
   const runningByMonth = new Map<string, Map<string, number>>();
+  const refundReleaseByMonth = new Map<string, Map<string, number>>();
 
   for (const month of months) {
     const sheetName = monthUtils.sheetForMonth(month);
@@ -1077,6 +1237,7 @@ async function settleDebtAccrualNow(
     const monthIndex = months.indexOf(month);
     const priorMonth = monthIndex > 0 ? months[monthIndex - 1] : null;
     const runningThisMonth = new Map<string, number>();
+    const refundAgainstPriorByAccount = new Map<string, number>();
 
     for (const accountId of debtIds) {
       const seed = seeds.get(accountId)!;
@@ -1098,6 +1259,7 @@ async function settleDebtAccrualNow(
 
       const monthAccrual = byAccount.get(accountId) || 0;
       const monthPayments = sumDebtPaymentsForMonth(accountId, month);
+      const monthRefunds = sumCategorizedRefundsForMonth(accountId, month);
 
       let baseline = 0;
       if (priorMonth && runningByMonth.get(priorMonth)?.has(accountId)) {
@@ -1107,13 +1269,25 @@ async function settleDebtAccrualNow(
         baseline = seed.seedAmount;
       }
 
+      // Later-cycle refunds reduce prior debt; same-cycle refunds are
+      // already netted into monthAccrual via waterfill spend.
+      const refundAgainstPrior = laterCycleRefundAgainstPrior(
+        baseline,
+        monthRefunds,
+      );
+
       runningThisMonth.set(
         accountId,
-        Math.max(0, baseline + monthAccrual - monthPayments),
+        Math.max(
+          0,
+          baseline + monthAccrual - monthPayments - refundAgainstPrior,
+        ),
       );
+      refundAgainstPriorByAccount.set(accountId, refundAgainstPrior);
     }
 
     runningByMonth.set(month, runningThisMonth);
+    refundReleaseByMonth.set(month, refundAgainstPriorByAccount);
   }
 
   const latestMonth = months[months.length - 1]!;
@@ -1137,6 +1311,19 @@ async function settleDebtAccrualNow(
           month,
           amount: running.get(accountId) || 0,
         });
+      }
+
+      const releases = refundReleaseByMonth.get(month);
+      if (releases) {
+        for (const [accountId, refundApplied] of releases) {
+          // Always run (including 0) so deleting a refund restores budget.
+          // Fire-and-forget like other writes in this sync batch callback.
+          void applyDebtBudgetRefundRelease({
+            accountId,
+            month,
+            refundApplied,
+          });
+        }
       }
     }
 

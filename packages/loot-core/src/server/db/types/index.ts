@@ -231,6 +231,12 @@ export type DbDebtBudget = {
   month: number;
   account: DbAccount['id'];
   amount: number;
+  /**
+   * How much of `amount` has already been released back to To Budget /
+   * unassigned due to later-cycle refunds. Settle adjusts `amount` by the
+   * delta when this value changes so release stays idempotent.
+   */
+  refund_release?: number;
 };
 
 export type DbDebtAccountMeta = {

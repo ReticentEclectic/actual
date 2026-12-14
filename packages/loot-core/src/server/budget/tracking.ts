@@ -6,6 +6,7 @@ import * as monthUtils from '#shared/months';
 import { safeNumber } from '#shared/util';
 
 import { createCategory as createCategoryFromBase } from './base';
+import { carryInExcludingDebtOverspend } from './debt';
 import { number, sumAmounts } from './util';
 
 export async function createCategory(cat, sheetName, prevSheetName) {
@@ -29,19 +30,23 @@ export async function createCategory(cat, sheetName, prevSheetName) {
       `${prevSheetName}!leftover-${cat.id}`,
     ],
     run: (budgeted, sumAmount, prevCarryover, prevLeftover) => {
+      const rawPrev = prevSheetName.replace(/^budget/, '');
+      const prevMonth = `${rawPrev.slice(0, 4)}-${rawPrev.slice(4)}`;
+      const carryIn = carryInExcludingDebtOverspend({
+        categoryId: cat.id,
+        prevMonth,
+        prevSheetName,
+        prevCarryover,
+        prevLeftover,
+        prevLeftoverPos: 0,
+        budgetType: 'tracking',
+      });
+
       if (cat.is_income) {
-        return safeNumber(
-          number(budgeted) -
-            number(sumAmount) +
-            (prevCarryover ? number(prevLeftover) : 0),
-        );
+        return safeNumber(number(budgeted) - number(sumAmount) + carryIn);
       }
 
-      return safeNumber(
-        number(budgeted) +
-          number(sumAmount) +
-          (prevCarryover ? number(prevLeftover) : 0),
-      );
+      return safeNumber(number(budgeted) + number(sumAmount) + carryIn);
     },
   });
   sheet.get().createDynamic(sheetName, `spent-with-carryover-${cat.id}`, {

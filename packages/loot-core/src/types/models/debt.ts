@@ -15,6 +15,8 @@ export type DebtBudgetEntity = {
   month: number;
   account: AccountEntity['id'];
   amount: number;
+  /** Cumulative later-cycle refund release applied to this row (cents). */
+  refund_release?: number;
 };
 
 /** Per-account debt metadata (minimum payment, etc.). */
