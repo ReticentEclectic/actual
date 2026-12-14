@@ -1,5 +1,9 @@
 import { useTranslation } from 'react-i18next';
 
+import { send } from '@actual-app/core/platform/client/connection';
+import { useQueryClient } from '@tanstack/react-query';
+
+import { accountQueries } from '#accounts';
 import { MobileSheet } from '#components/mobile/MobileSheet';
 import { MobileSheetNotes } from '#components/mobile/MobileSheetNotes';
 import { MobileSheetRow } from '#components/mobile/MobileSheetRow';
@@ -29,6 +33,7 @@ export function AccountMenuModal({
 }: AccountMenuModalProps) {
   const { t } = useTranslation();
   const dispatch = useDispatch();
+  const queryClient = useQueryClient();
   const account = useAccount(accountId);
   const { data: accounts = [] } = useAccounts();
   const notes = useNotes(`account-${accountId}`);
@@ -49,6 +54,27 @@ export function AccountMenuModal({
       return error;
     }
     onSave?.({ ...account, name: newName });
+  };
+
+  const onEnableDebtTracking = () => {
+    dispatch(
+      pushModal({
+        modal: {
+          name: 'enable-debt-tracking',
+          options: {
+            accountId: account.id,
+            accountName: account.name,
+          },
+        },
+      }),
+    );
+  };
+
+  const onDisableDebtTracking = async () => {
+    await send('debt/disable', { accountId: account.id });
+    await queryClient.invalidateQueries({
+      queryKey: accountQueries.lists(),
+    });
   };
 
   return (
@@ -83,6 +109,21 @@ export function AccountMenuModal({
                 )
               }
             />
+            {!account.offbudget &&
+              !account.closed &&
+              (account.debt_tracking ? (
+                <MobileSheetRow
+                  label={t('Disable debt tracking')}
+                  onPress={() => {
+                    void onDisableDebtTracking();
+                  }}
+                />
+              ) : (
+                <MobileSheetRow
+                  label={t('Enable debt tracking')}
+                  onPress={onEnableDebtTracking}
+                />
+              ))}
             {onReconcile && (
               <MobileSheetRow
                 label={t('Reconcile')}

@@ -11,16 +11,20 @@ import {
   computeDebtAttribution,
   debtBudgetId,
   debtHistoryId,
+  disableDebtTracking,
   enableDebtTrackingFromCategory,
   enableDebtTrackingFromHistory,
+  getDebtAccountMeta,
   getDebtBudget,
   getDebtHistory,
+  getExtraPaidThisCycle,
   getFirstTransactionMonth,
   getOpeningBalanceAmount,
   maxTrackedDebtForBalance,
   seedDebtFromOpeningBalance,
   seedTrackedDebt,
   setDebtBudget,
+  setDebtMinimumPayment,
   settleDebtAccrual,
   setTrackedDebt,
   toDbMonth,
@@ -948,5 +952,94 @@ describe('debt_budgets / Debt Owed sheet cells', () => {
       ['card'],
     );
     expect(budgetJoin).toBeFalsy();
+  });
+});
+
+describe('debt account meta / extra paid / disable', () => {
+  beforeEach(global.emptyDatabase());
+  afterEach(global.emptyDatabase());
+
+  it('setDebtMinimumPayment upserts debt_account_meta', async () => {
+    await db.insertAccount({ id: 'card', name: 'Card', debt_tracking: 1 });
+
+    const first = await setDebtMinimumPayment({
+      accountId: 'card',
+      minimumPayment: 3500,
+      month: '2024-02',
+    });
+    expect(first.minimum_payment).toBe(3500);
+    expect(first.minimum_payment_month).toBe(202402);
+
+    const second = await setDebtMinimumPayment({
+      accountId: 'card',
+      minimumPayment: 4000,
+      month: '2024-03',
+    });
+    expect(second.minimum_payment).toBe(4000);
+    expect(second.minimum_payment_month).toBe(202403);
+
+    const meta = await getDebtAccountMeta('card');
+    expect(meta?.minimum_payment).toBe(4000);
+
+    await setDebtMinimumPayment({
+      accountId: 'card',
+      minimumPayment: null,
+    });
+    expect((await getDebtAccountMeta('card'))?.minimum_payment).toBeNull();
+  });
+
+  it('getExtraPaidThisCycle is payments beyond debt budget', async () => {
+    await db.insertAccount({ id: 'checking', name: 'Checking' });
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 10000,
+    });
+    await db.insertPayee({
+      id: 'transfer-card',
+      name: '',
+      transfer_acct: 'card',
+    });
+
+    await setDebtBudget({
+      account: 'card',
+      month: '2024-01',
+      amount: 5000,
+    });
+
+    expect(getExtraPaidThisCycle('card', '2024-01')).toBe(0);
+
+    await db.insertTransaction({
+      id: 'pay1',
+      date: '2024-01-10',
+      amount: 7500,
+      account: 'card',
+      payee: 'transfer-card',
+      is_debt_payment: 1,
+    });
+
+    expect(getExtraPaidThisCycle('card', '2024-01')).toBe(2500);
+  });
+
+  it('disableDebtTracking clears the flag', async () => {
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 5000,
+    });
+    await upsertDebtHistory({
+      accountId: 'card',
+      month: '2024-01',
+      amount: 5000,
+    });
+
+    await disableDebtTracking({ accountId: 'card' });
+
+    const account = await db.getAccount('card');
+    expect(account?.debt_tracking).toBe(0);
+    // History retained for audit
+    expect(await getDebtHistory('card')).toHaveLength(1);
   });
 });

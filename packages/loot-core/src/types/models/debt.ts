@@ -88,3 +88,24 @@ export type SeedDebtFromOpeningBalanceArgs = {
   asOfMonth?: string;
   mode?: DebtSeedMode;
 };
+
+export type SetDebtMinimumPaymentArgs = {
+  accountId: AccountEntity['id'];
+  /** Integer cents, or null to clear. */
+  minimumPayment: number | null;
+  /** Statement month as `YYYY-MM` (defaults to current). */
+  month?: string;
+};
+
+export type DisableDebtTrackingArgs = {
+  accountId: AccountEntity['id'];
+};
+
+export type GetDebtHistoryArgs = {
+  accountId: AccountEntity['id'];
+  month?: string | number;
+};
+
+export type GetDebtAccountMetaArgs = {
+  accountId: AccountEntity['id'];
+};

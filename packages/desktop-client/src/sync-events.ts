@@ -31,6 +31,8 @@ const BUDGET_BOUNDS_TABLES = [
   'preferences',
 ];
 
+const DEBT_ACCOUNT_TABLES = ['debt_account_meta', 'debt_history'];
+
 // Notifications for sync events that can fire during budget load
 const syncNotifications: Partial<
   Record<ServerEvents['sync-event']['type'], () => Notification>
@@ -162,7 +164,10 @@ export function listenForSyncEvent(store: AppStore, queryClient: QueryClient) {
         });
       }
 
-      if (tables.includes('accounts')) {
+      if (
+        tables.includes('accounts') ||
+        DEBT_ACCOUNT_TABLES.some(table => tables.includes(table))
+      ) {
         void queryClient.invalidateQueries({
           queryKey: accountQueries.lists(),
         });

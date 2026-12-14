@@ -905,7 +905,9 @@ class AccountInternal extends PureComponent<
       | 'toggle-reconciled'
       | 'toggle-net-worth-chart'
       | 'manage-columns'
-      | 'account-group',
+      | 'account-group'
+      | 'enable-debt-tracking'
+      | 'disable-debt-tracking',
   ) => {
     const accountId = this.props.accountId!;
     const account = this.props.accounts.find(
@@ -955,6 +957,22 @@ class AccountInternal extends PureComponent<
             },
           }),
         );
+        break;
+      case 'enable-debt-tracking':
+        this.props.dispatch(
+          pushModal({
+            modal: {
+              name: 'enable-debt-tracking',
+              options: {
+                accountId,
+                accountName: account.name,
+              },
+            },
+          }),
+        );
+        break;
+      case 'disable-debt-tracking':
+        await send('debt/disable', { accountId });
         break;
       case 'reopen':
         this.props.onReopenAccount(accountId);

@@ -23,6 +23,7 @@ import {
 } from '#accounts';
 import { markAccountRead } from '#accounts/accountsSlice';
 import * as reconciliation from '#accounts/reconciliation';
+import { DebtAccountSummary } from '#components/accounts/DebtAccountSummary';
 import { ReconcilingBanner } from '#components/mobile/accounts/ReconcilingBanner';
 import { TransactionListWithBalances } from '#components/mobile/transactions/TransactionListWithBalances';
 import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransactions';
@@ -325,6 +326,7 @@ function TransactionListWithPreviews({
           onCreateTransaction={onCreateReconciliationTransaction}
         />
       )}
+      <DebtAccountSummary account={account} compact />
       <TransactionListWithBalances
         isLoading={
           isSearching || isReconciling
