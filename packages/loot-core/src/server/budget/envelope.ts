@@ -175,11 +175,14 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
 
   sheet.get().createDynamic(sheetName, 'total-budgeted', {
     initialValue: 0,
-    dependencies: groups
-      .filter(group => !group.is_income)
-      .map(group => `group-budget-${group.id}`),
+    dependencies: [
+      ...groups
+        .filter(group => !group.is_income)
+        .map(group => `group-budget-${group.id}`),
+      'debt-group-budget',
+    ],
     run: (...amounts) => {
-      // Negate budgeted amount
+      // Negate budgeted amount (includes Debt Owed payment intents)
       return -sumAmounts(...amounts);
     },
   });
@@ -236,17 +239,23 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
 
   sheet.get().createDynamic(sheetName, 'total-spent', {
     initialValue: 0,
-    dependencies: groups
-      .filter(group => !group.is_income)
-      .map(group => `group-sum-amount-${group.id}`),
+    dependencies: [
+      ...groups
+        .filter(group => !group.is_income)
+        .map(group => `group-sum-amount-${group.id}`),
+      'debt-group-sum-amount',
+    ],
     run: sumAmounts,
   });
 
   sheet.get().createDynamic(sheetName, 'total-leftover', {
     initialValue: 0,
-    dependencies: groups
-      .filter(group => !group.is_income)
-      .map(group => `group-leftover-${group.id}`),
+    dependencies: [
+      ...groups
+        .filter(group => !group.is_income)
+        .map(group => `group-leftover-${group.id}`),
+      'debt-group-leftover',
+    ],
     run: sumAmounts,
   });
 }

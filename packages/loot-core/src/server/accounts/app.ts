@@ -135,6 +135,10 @@ async function getAccounts(): Promise<AccountEntity[]> {
         last_sync: dbAccount.last_sync ?? null,
         bank_sync_status: dbAccount.bank_sync_status ?? null,
         account_group_id: dbAccount.account_group_id ?? null,
+        debt_tracking: dbAccount.debt_tracking ?? 0,
+        tracked_debt: dbAccount.tracked_debt ?? 0,
+        debt_seed_amount: dbAccount.debt_seed_amount ?? null,
+        debt_seed_month: dbAccount.debt_seed_month ?? null,
       }) satisfies AccountEntity,
   );
 }

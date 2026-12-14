@@ -9,7 +9,14 @@ import { getChangedValues } from '#shared/util';
 import type { CategoryGroupEntity } from '#types/models';
 
 import * as budgetActions from './actions';
-import { settleDebtAccrual, settleDebtAccrualForChanges } from './debt';
+import {
+  createDebtAccountCells,
+  createDebtGroupCells,
+  getDebtTrackedAccountIds,
+  settleDebtAccrual,
+  settleDebtAccrualForChanges,
+  syncDebtGroupDependencies,
+} from './debt';
 import * as envelopeBudget from './envelope';
 import * as trackingBudget from './tracking';
 
@@ -61,16 +68,21 @@ export function getBudgetRange(
   return { start, end, range: monthUtils.rangeInclusive(start, end) };
 }
 
-// The latest month with a non-zero amount in the active budget type.
-// Envelope and tracking amounts are stored separately, so each type
-// extends its own range.
+// The latest month with a non-zero amount in the active budget type
+// (or a Debt Owed assignment). Envelope and tracking amounts are stored
+// separately, so each type extends its own range.
 async function getLatestAllocatedMonth(): Promise<string | null> {
   const table =
     getBudgetType() === 'tracking' ? 'reflect_budgets' : 'zero_budgets';
   const row = await db.first<{ month: number | null }>(
-    `SELECT MAX(b.month) AS month FROM ${table} b
-     JOIN categories c ON c.id = b.category
-     WHERE c.tombstone = 0 AND b.amount != 0`,
+    `SELECT MAX(month) AS month FROM (
+       SELECT b.month AS month FROM ${table} b
+         JOIN categories c ON c.id = b.category
+        WHERE c.tombstone = 0 AND b.amount != 0
+       UNION ALL
+       SELECT d.month AS month FROM debt_budgets d
+        WHERE d.amount != 0
+     )`,
   );
   if (!row?.month) {
     return null;
@@ -233,6 +245,18 @@ function handleAccountChange(months, oldValue, newValue) {
       }
     });
   }
+
+  // Keep Debt Owed leaf cells / group deps in sync when tracking toggles.
+  if (!oldValue || oldValue.debt_tracking !== newValue.debt_tracking) {
+    const enabled = newValue.debt_tracking === 1 && newValue.offbudget !== 1;
+    if (enabled) {
+      months.forEach(month => {
+        const sheetName = monthUtils.sheetForMonth(month);
+        createDebtAccountCells(newValue.id, sheetName, month);
+      });
+    }
+    syncDebtGroupDependencies(months, newValue.id, enabled);
+  }
 }
 
 function handleTransactionChange(transaction, changedFields) {
@@ -252,6 +276,28 @@ function handleTransactionChange(transaction, changedFields) {
     sheet
       .get()
       .recompute(resolveName(sheetName, 'sum-amount-' + transaction.category));
+  }
+
+  // Debt payment legs may be categoryless; still refresh debt-sum-amount.
+  if (
+    transaction.date &&
+    transaction.acct &&
+    (changedFields.has('date') ||
+      changedFields.has('acct') ||
+      changedFields.has('amount') ||
+      changedFields.has('tombstone') ||
+      changedFields.has('is_debt_payment') ||
+      changedFields.has('isParent'))
+  ) {
+    const month = monthUtils.monthFromDate(db.fromDateRepr(transaction.date));
+    const sheetName = monthUtils.sheetForMonth(month);
+    const debtCell = resolveName(
+      sheetName,
+      'debt-sum-amount-' + transaction.acct,
+    );
+    if (sheet.get().hasCell(debtCell)) {
+      sheet.get().recompute(debtCell);
+    }
   }
 }
 
@@ -293,6 +339,22 @@ function handleBudgetChange(budget) {
   }
 }
 
+function handleDebtBudgetChange(debtBudget: {
+  month?: number;
+  account?: string;
+  amount?: number;
+}) {
+  if (debtBudget.account && debtBudget.month != null) {
+    const sheetName = monthUtils.sheetForMonth(String(debtBudget.month));
+    sheet
+      .get()
+      .set(
+        `${sheetName}!debt-budget-${debtBudget.account}`,
+        debtBudget.amount || 0,
+      );
+  }
+}
+
 export function triggerBudgetChanges(oldValues, newValues) {
   const { createdMonths = new Set() } = sheet.get().meta();
   const budgetType = getBudgetType();
@@ -322,6 +384,8 @@ export function triggerBudgetChanges(oldValues, newValues) {
               shouldSettleDebt = true;
             }
           }
+        } else if (table === 'debt_budgets') {
+          handleDebtBudgetChange(newValue);
         } else if (table === 'transactions') {
           const changed = new Set(
             Object.keys(getChangedValues(oldValue || {}, newValue) || {}),
@@ -484,6 +548,14 @@ export async function createBudget(months) {
         trackingBudget.createCategoryGroup(group, sheetName);
       }
     });
+
+    // Debt Owed cells before createSummary so total-budgeted can depend on
+    // debt-group-budget.
+    const debtAccountIds = getDebtTrackedAccountIds();
+    for (const accountId of debtAccountIds) {
+      createDebtAccountCells(accountId, sheetName, month);
+    }
+    createDebtGroupCells(sheetName, debtAccountIds);
 
     if (budgetType === 'envelope') {
       envelopeBudget.createSummary(

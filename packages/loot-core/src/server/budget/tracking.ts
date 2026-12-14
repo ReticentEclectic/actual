@@ -96,14 +96,20 @@ export function createSummary(groups, sheetName) {
 
   sheet.get().createDynamic(sheetName, 'total-budgeted', {
     initialValue: 0,
-    dependencies: expenseGroups.map(group => `group-budget-${group.id}`),
+    dependencies: [
+      ...expenseGroups.map(group => `group-budget-${group.id}`),
+      'debt-group-budget',
+    ],
     run: sumAmounts,
   });
 
   sheet.get().createDynamic(sheetName, 'total-spent', {
     initialValue: 0,
     refresh: true,
-    dependencies: expenseGroups.map(group => `group-sum-amount-${group.id}`),
+    dependencies: [
+      ...expenseGroups.map(group => `group-sum-amount-${group.id}`),
+      'debt-group-sum-amount',
+    ],
     run: sumAmounts,
   });
 
@@ -115,7 +121,10 @@ export function createSummary(groups, sheetName) {
 
   sheet.get().createDynamic(sheetName, 'total-leftover', {
     initialValue: 0,
-    dependencies: expenseGroups.map(g => `group-leftover-${g.id}`),
+    dependencies: [
+      ...expenseGroups.map(g => `group-leftover-${g.id}`),
+      'debt-group-leftover',
+    ],
     run: sumAmounts,
   });
 

@@ -40,6 +40,7 @@ import { CoverModal } from './modals/CoverModal';
 import { CreateAccountModal } from './modals/CreateAccountModal';
 import { CreateEncryptionKeyModal } from './modals/CreateEncryptionKeyModal';
 import { CreateLocalAccountModal } from './modals/CreateLocalAccountModal';
+import { DebtBudgetMenuModal } from './modals/DebtBudgetMenuModal';
 import { EditUserAccess } from './modals/EditAccess';
 import { EditFieldModal } from './modals/EditFieldModal';
 import { EditRuleModal } from './modals/EditRuleModal';
@@ -319,6 +320,16 @@ export function Modals() {
 
         case 'category-menu':
           return <CategoryMenuModal key={key} {...modal.options} />;
+
+        case 'debt-budget-menu':
+          return (
+            <SheetNameProvider
+              key={key}
+              name={monthUtils.sheetForMonth(modal.options.month)}
+            >
+              <DebtBudgetMenuModal {...modal.options} />
+            </SheetNameProvider>
+          );
 
         case 'envelope-budget-menu':
           return (

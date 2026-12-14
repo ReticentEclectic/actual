@@ -53,6 +53,12 @@ export type Spreadsheets = {
     carryover: number;
     goal: number;
     'long-goal': number;
+    'debt-budget': number;
+    'debt-sum-amount': number;
+    'debt-leftover': number;
+    'debt-group-budget': number;
+    'debt-group-sum-amount': number;
+    'debt-group-leftover': number;
   };
   'tracking-budget': {
     // Common fields
@@ -76,6 +82,12 @@ export type Spreadsheets = {
     carryover: number;
     goal: number;
     'long-goal': number;
+    'debt-budget': number;
+    'debt-sum-amount': number;
+    'debt-leftover': number;
+    'debt-group-budget': number;
+    'debt-group-sum-amount': number;
+    'debt-group-leftover': number;
   };
   [`balance`]: {
     // Common fields

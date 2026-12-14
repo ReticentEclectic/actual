@@ -11,8 +11,10 @@ import type {
 import { DropHighlightPosContext } from '#components/sort';
 import type { DragState, OnDropCallback } from '#components/sort';
 import { Row } from '#components/table';
+import { useAccounts } from '#hooks/useAccounts';
 import { useLocalPref } from '#hooks/useLocalPref';
 
+import { DebtOwedCategory, DebtOwedGroupHeader } from './DebtOwedCategory';
 import { ExpenseCategory } from './ExpenseCategory';
 import { ExpenseGroup } from './ExpenseGroup';
 import { IncomeCategory } from './IncomeCategory';
@@ -20,7 +22,8 @@ import { IncomeGroup } from './IncomeGroup';
 import { IncomeHeader } from './IncomeHeader';
 import { SidebarCategory } from './SidebarCategory';
 import { SidebarGroup } from './SidebarGroup';
-import { separateGroups } from './util';
+import { buildDebtOwedGroup, separateGroups } from './util';
+import type { DebtOwedGroup, DebtOwedLeaf } from './util';
 
 type BudgetItem =
   | { type: 'new-group' }
@@ -30,6 +33,12 @@ type BudgetItem =
       type: 'expense-category';
       value: CategoryEntity;
       group: CategoryGroupEntity;
+    }
+  | { type: 'debt-owed-group'; value: DebtOwedGroup }
+  | {
+      type: 'debt-owed-category';
+      value: DebtOwedLeaf;
+      group: DebtOwedGroup;
     }
   | { type: 'income-separator' }
   | { type: 'income-group'; value: CategoryGroupEntity }
@@ -77,6 +86,7 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
     onReorderCategory,
     onReorderGroup,
   }) => {
+    const { data: accounts = [] } = useAccounts();
     const [collapsedGroupIds = [], setCollapsedGroupIdsPref] =
       useLocalPref('budget.collapsed');
     const [showHiddenCategories] = useLocalPref('budget.showHiddenCategories');
@@ -128,6 +138,20 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
         items.push({ type: 'new-group' });
       }
 
+      const debtOwedGroup = buildDebtOwedGroup(accounts);
+      if (debtOwedGroup) {
+        items.push({ type: 'debt-owed-group', value: debtOwedGroup });
+        if (!collapsedGroupIds.includes(debtOwedGroup.id)) {
+          items.push(
+            ...debtOwedGroup.categories.map((leaf): BudgetItem => ({
+              type: 'debt-owed-category',
+              value: leaf,
+              group: debtOwedGroup,
+            })),
+          );
+        }
+      }
+
       if (incomeGroup) {
         const incomeCategoryItems: BudgetItem[] = [
           { type: 'income-separator' },
@@ -155,6 +179,7 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
 
       return items;
     }, [
+      accounts,
       categoryGroups,
       collapsedGroupIds,
       newCategoryForGroup,
@@ -325,6 +350,28 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
                 />
               );
               break;
+            case 'debt-owed-group':
+              content = (
+                <DebtOwedGroupHeader
+                  group={item.value}
+                  collapsed={collapsedGroupIds.includes(item.value.id)}
+                  onToggleCollapse={onToggleCollapse}
+                />
+              );
+              break;
+            case 'debt-owed-category':
+              content = (
+                <DebtOwedCategory
+                  leaf={item.value}
+                  group={item.group}
+                  editingCell={editingCell}
+                  collapsed={collapsedGroupIds.includes(item.group.id)}
+                  onEditMonth={onEditMonth}
+                  onToggleCollapse={onToggleCollapse}
+                  onBudgetAction={onBudgetAction}
+                />
+              );
+              break;
             case 'income-separator':
               content = (
                 <View
@@ -380,11 +427,15 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
           return (
             <DropHighlightPosContext.Provider
               key={
-                'value' in item
-                  ? item.value.id
-                  : item.type === 'income-separator'
-                    ? 'separator'
-                    : idx
+                item.type === 'debt-owed-group'
+                  ? 'debt-owed-group'
+                  : item.type === 'debt-owed-category'
+                    ? `debt-owed-${item.value.id}`
+                    : 'value' in item
+                      ? item.value.id
+                      : item.type === 'income-separator'
+                        ? 'separator'
+                        : idx
               }
               value={pos}
             >

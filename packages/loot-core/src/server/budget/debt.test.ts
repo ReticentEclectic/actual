@@ -9,15 +9,18 @@ import * as budget from './base';
 import {
   clampTrackedDebt,
   computeDebtAttribution,
+  debtBudgetId,
   debtHistoryId,
   enableDebtTrackingFromCategory,
   enableDebtTrackingFromHistory,
+  getDebtBudget,
   getDebtHistory,
   getFirstTransactionMonth,
   getOpeningBalanceAmount,
   maxTrackedDebtForBalance,
   seedDebtFromOpeningBalance,
   seedTrackedDebt,
+  setDebtBudget,
   settleDebtAccrual,
   setTrackedDebt,
   toDbMonth,
@@ -827,5 +830,123 @@ describe('toggle-on Case A / B / opening-balance', () => {
       asOfMonth: result.seedMonth ?? '2024-01',
     });
     expect(seeded.trackedDebt).toBe(20000);
+  });
+});
+
+describe('debt_budgets / Debt Owed sheet cells', () => {
+  beforeEach(global.emptyDatabase());
+  afterEach(global.emptyDatabase());
+
+  it('setDebtBudget upserts by {YYYYMM}-{accountId} id', async () => {
+    await db.insertAccount({ id: 'card', name: 'Card', debt_tracking: 1 });
+
+    await setDebtBudget({
+      account: 'card',
+      month: '2024-01',
+      amount: 5000,
+    });
+    expect(debtBudgetId('2024-01', 'card')).toBe('202401-card');
+    expect(getDebtBudget({ account: 'card', month: '2024-01' })).toBe(5000);
+
+    await setDebtBudget({
+      account: 'card',
+      month: '2024-01',
+      amount: 7500,
+    });
+    expect(getDebtBudget({ account: 'card', month: '2024-01' })).toBe(7500);
+
+    const rows = await db.all<{ id: string; amount: number }>(
+      'SELECT id, amount FROM debt_budgets WHERE account = ?',
+      ['card'],
+    );
+    expect(rows).toEqual([{ id: '202401-card', amount: 7500 }]);
+  });
+
+  it('includes debt budgets in envelope total-budgeted / to-budget', async () => {
+    await db.insertAccount({ id: 'checking', name: 'Checking' });
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 5000,
+    });
+    await db.insertCategoryGroup({
+      id: 'income-group',
+      name: 'Income',
+      is_income: 1,
+    });
+    await db.insertCategory({
+      id: 'income',
+      name: 'Income',
+      cat_group: 'income-group',
+      is_income: 1,
+    });
+    await db.insertCategoryGroup({
+      id: 'expenses',
+      name: 'Expenses',
+      is_income: 0,
+    });
+    await db.insertCategory({
+      id: 'groceries',
+      name: 'Groceries',
+      cat_group: 'expenses',
+      is_income: 0,
+    });
+
+    await sheet.loadSpreadsheet(db);
+    await budget.createBudget(['2024-01']);
+
+    await db.insertTransaction({
+      date: '2024-01-15',
+      amount: 10000,
+      account: 'checking',
+      category: 'income',
+    });
+    await setBudget({ category: 'groceries', month: '2024-01', amount: 1000 });
+    await sheet.waitOnSpreadsheet();
+
+    const janSheet = monthUtils.sheetForMonth('2024-01');
+    // Income 10000, groceries budgeted 1000 → to-budget 9000
+    expect(sheet.getCellValue(janSheet, 'to-budget')).toBe(9000);
+
+    await setDebtBudget({
+      account: 'card',
+      month: '2024-01',
+      amount: 2500,
+    });
+    await sheet.waitOnSpreadsheet();
+
+    expect(sheet.getCellValue(janSheet, 'debt-budget-card')).toBe(2500);
+    expect(sheet.getCellValue(janSheet, 'debt-group-budget')).toBe(2500);
+    // Debt payment intent also consumes Available
+    expect(sheet.getCellValue(janSheet, 'to-budget')).toBe(6500);
+  });
+
+  it('does not create real category rows for Debt Owed', async () => {
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 5000,
+    });
+    await setDebtBudget({
+      account: 'card',
+      month: '2024-03',
+      amount: 2500,
+    });
+
+    const fakeCategory = await db.first(
+      `SELECT id FROM categories WHERE id = ? OR name = ?`,
+      ['card', 'Debt Owed'],
+    );
+    expect(fakeCategory).toBeFalsy();
+
+    const budgetJoin = await db.first(
+      `SELECT b.id FROM zero_budgets b
+         JOIN categories c ON c.id = b.category
+        WHERE b.category = ?`,
+      ['card'],
+    );
+    expect(budgetJoin).toBeFalsy();
   });
 });

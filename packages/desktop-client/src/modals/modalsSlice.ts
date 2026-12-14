@@ -441,6 +441,15 @@ export type Modal =
       };
     }
   | {
+      name: 'debt-budget-menu';
+      options: {
+        accountId: AccountEntity['id'];
+        accountName: string;
+        month: string;
+        onUpdateBudget: (amount: number) => void;
+      };
+    }
+  | {
       name: 'envelope-budget-menu';
       options: {
         categoryId: CategoryEntity['id'];

@@ -1,6 +1,7 @@
 /**
- * Clamp helpers, monthly `debt_history` snapshotting, accrual, and
- * toggle-on seeding for the first-class `tracked_debt` primitive.
+ * Clamp helpers, monthly `debt_history` snapshotting, accrual,
+ * toggle-on seeding, and Debt Owed (`debt_budgets`) sheet cells for
+ * the first-class `tracked_debt` primitive.
  *
  * Invariant: tracked debt is never negative and never exceeds the
  * account's owed balance (`max(0, -balance)`). Writers must apply this
@@ -20,14 +21,22 @@
  * balance, manual override, and (later) YNAB import. When
  * `debt_seed_month` is set, settle starts from that month with
  * `debt_seed_amount` as the baseline so Case B seeds are not wiped.
+ *
+ * Debt Owed: parallel `debt_budgets` amounts load into `debt-budget-*`
+ * sheet cells and roll into `debt-group-budget`, which participates in
+ * envelope `total-budgeted` / `to-budget` (and tracking totals).
  */
 
 import * as db from '#server/db';
 import * as sheet from '#server/sheet';
+import { resolveName } from '#server/spreadsheet/util';
 import { batchMessages } from '#server/sync';
 import * as monthUtils from '#shared/months';
+import { safeNumber } from '#shared/util';
 import type { AccountEntity } from '#types/models';
 import type { DebtSeedMode, DebtSeedSource } from '#types/models/debt';
+
+import { number, sumAmounts } from './util';
 
 function getBudgetTypeFromSheet(): string {
   return sheet.get().meta().budgetType || 'envelope';
@@ -64,6 +73,173 @@ export function debtHistoryId(
 ): string {
   const dbMonth = typeof month === 'number' ? month : toDbMonth(month);
   return `${dbMonth}-${accountId}`;
+}
+
+/**
+ * Stable primary key for a monthly Debt Owed budget row.
+ * Same shape as history / category budgets: `{YYYYMM}-{accountId}`.
+ */
+export function debtBudgetId(
+  month: string | number,
+  accountId: AccountEntity['id'],
+): string {
+  return debtHistoryId(month, accountId);
+}
+
+/**
+ * Read the Debt Owed budgeted amount for an account/month (cents).
+ */
+export function getDebtBudget({
+  account,
+  month,
+}: {
+  account: AccountEntity['id'];
+  month: string;
+}): number {
+  const row = db.firstSync<Pick<db.DbDebtBudget, 'amount'>>(
+    `SELECT amount FROM debt_budgets WHERE month = ? AND account = ?`,
+    [toDbMonth(month), account],
+  );
+  return row?.amount || 0;
+}
+
+/**
+ * Upsert the Debt Owed budgeted payment intent for an account/month.
+ * Writes sync via normal LWW cell messages; the sheet mirrors via
+ * `handleDebtBudgetChange`.
+ */
+export function setDebtBudget({
+  account,
+  month,
+  amount,
+}: {
+  account: AccountEntity['id'];
+  month: string;
+  amount: unknown;
+}): Promise<void> {
+  const safeAmount = safeNumber(typeof amount === 'number' ? amount : 0);
+  const dbMonth = toDbMonth(month);
+  const id = debtBudgetId(dbMonth, account);
+
+  const existing = db.firstSync<Pick<db.DbDebtBudget, 'id'>>(
+    `SELECT id FROM debt_budgets WHERE id = ?`,
+    [id],
+  );
+  if (existing) {
+    return db.update('debt_budgets', { id, amount: safeAmount });
+  }
+  return db.insert('debt_budgets', {
+    id,
+    month: dbMonth,
+    account,
+    amount: safeAmount,
+  });
+}
+
+/** On-budget accounts with debt tracking enabled (sorted by id). */
+export function getDebtTrackedAccountIds(): string[] {
+  const rows = db.runQuery<{ id: string }>(
+    `SELECT id FROM accounts
+      WHERE tombstone = 0 AND offbudget = 0 AND debt_tracking = 1`,
+    [],
+    true,
+  );
+  return rows.map(row => row.id).sort();
+}
+
+/**
+ * Create per-account Debt Owed sheet cells for a month:
+ * `debt-budget-*` (static), `debt-sum-amount-*` (debt payments, expense
+ * sign), and `debt-leftover-*` (budget + spent).
+ */
+export function createDebtAccountCells(
+  accountId: AccountEntity['id'],
+  sheetName: string,
+  month: string,
+): void {
+  const { start, end } = monthUtils.bounds(month);
+
+  sheet.get().createStatic(sheetName, `debt-budget-${accountId}`, 0);
+  if (sheet.get().getCellValue(sheetName, `debt-budget-${accountId}`) == null) {
+    sheet.get().set(resolveName(sheetName, `debt-budget-${accountId}`), 0);
+  }
+
+  sheet.get().createDynamic(sheetName, `debt-sum-amount-${accountId}`, {
+    initialValue: 0,
+    run: () => {
+      // Debt payments onto the card are positive inflows; negate so leftover
+      // matches expense categories (`budget + spent`).
+      const rows = db.runQuery<{ amount: number }>(
+        `SELECT SUM(amount) as amount FROM v_transactions_internal_alive t
+         WHERE t.date >= ${start} AND t.date <= ${end}
+           AND t.account = '${accountId}' AND t.is_debt_payment = 1`,
+        [],
+        true,
+      );
+      const amount = rows[0]?.amount || 0;
+      return -(amount || 0);
+    },
+  });
+
+  sheet.get().createDynamic(sheetName, `debt-leftover-${accountId}`, {
+    initialValue: 0,
+    dependencies: [`debt-budget-${accountId}`, `debt-sum-amount-${accountId}`],
+    run: (budgeted: unknown, spent: unknown) =>
+      safeNumber(number(budgeted) + number(spent)),
+  });
+}
+
+/**
+ * Create Debt Owed group rollup cells. Always created (even with empty
+ * deps → 0) so `total-budgeted` can list a stable `debt-group-budget` dep.
+ */
+export function createDebtGroupCells(
+  sheetName: string,
+  accountIds: string[],
+): void {
+  sheet.get().createDynamic(sheetName, 'debt-group-budget', {
+    initialValue: 0,
+    dependencies: accountIds.map(id => `debt-budget-${id}`),
+    run: sumAmounts,
+  });
+
+  sheet.get().createDynamic(sheetName, 'debt-group-sum-amount', {
+    initialValue: 0,
+    dependencies: accountIds.map(id => `debt-sum-amount-${id}`),
+    run: sumAmounts,
+  });
+
+  sheet.get().createDynamic(sheetName, 'debt-group-leftover', {
+    initialValue: 0,
+    dependencies: accountIds.map(id => `debt-leftover-${id}`),
+    run: sumAmounts,
+  });
+}
+
+export function syncDebtGroupDependencies(
+  months: Iterable<string>,
+  accountId: AccountEntity['id'],
+  enabled: boolean,
+): void {
+  for (const month of months) {
+    const sheetName = monthUtils.sheetForMonth(month);
+    const deps = [
+      [`debt-group-budget`, `debt-budget-${accountId}`],
+      [`debt-group-sum-amount`, `debt-sum-amount-${accountId}`],
+      [`debt-group-leftover`, `debt-leftover-${accountId}`],
+    ] as const;
+
+    for (const [groupCell, leafCell] of deps) {
+      if (!sheet.get().hasCell(resolveName(sheetName, groupCell))) {
+        continue;
+      }
+      if (enabled) {
+        sheet.get().addDependencies(sheetName, groupCell, [leafCell]);
+      } else {
+        sheet.get().removeDependencies(sheetName, groupCell, [leafCell]);
+      }
+    }
+  }
 }
 
 /**
@@ -290,16 +466,6 @@ export function getCategoryAccountSpendForMonth(
     byAccount.set(row.account, row.amount || 0);
   }
   return byCategory;
-}
-
-function getDebtTrackedAccountIds(): string[] {
-  const rows = db.runQuery<{ id: string }>(
-    `SELECT id FROM accounts
-      WHERE tombstone = 0 AND offbudget = 0 AND debt_tracking = 1`,
-    [],
-    true,
-  );
-  return rows.map(row => row.id).sort();
 }
 
 function readCarryIn(
@@ -836,7 +1002,11 @@ async function settleDebtAccrualNow(
 
   const latestMonth = months[months.length - 1]!;
 
-  await batchMessages(async () => {
+  // Use a sync batch callback (no `await` inside). An async callback yields on
+  // every `await` while `IS_BATCHING` is true, so unrelated writes like
+  // `setBudget` get swallowed into this batch and their sheet cascade can race
+  // `waitOnSpreadsheet` — leaving dependents (group-budget / to-budget) stale.
+  await batchMessages(() => {
     for (const month of months) {
       const running = runningByMonth.get(month);
       if (!running) {
@@ -846,7 +1016,7 @@ async function settleDebtAccrualNow(
         if (!running.has(accountId)) {
           continue;
         }
-        await upsertDebtHistory({
+        void upsertDebtHistory({
           accountId,
           month,
           amount: running.get(accountId) || 0,
@@ -862,11 +1032,11 @@ async function settleDebtAccrualNow(
       const balance = getAccountBalanceSync(accountId);
       // Persist live tracked_debt (and refresh latest-month history via clamp).
       const trackedDebt = clampTrackedDebt(proposed, balance);
-      await db.updateAccount({
+      void db.updateAccount({
         id: accountId,
         tracked_debt: trackedDebt,
       });
-      await upsertDebtHistory({
+      void upsertDebtHistory({
         accountId,
         month: latestMonth,
         amount: trackedDebt,
