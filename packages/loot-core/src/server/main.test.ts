@@ -939,9 +939,7 @@ describe('make-filters-from-conditions', () => {
     );
 
     const { data } = await aqlQuery(
-      q('transactions')
-        .filter({ $and: filters })
-        .select('id'),
+      q('transactions').filter({ $and: filters }).select('id'),
     );
 
     // Electric's immediate group is Utilities, not Bills directly — this

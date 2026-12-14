@@ -160,14 +160,12 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
 
         return [
           ...groupItems,
-          ...(groupCategories || []).map(
-            (cat): BudgetItem => ({
-              type: 'expense-category',
-              value: cat,
-              group,
-              depth,
-            }),
-          ),
+          ...(groupCategories || []).map((cat): BudgetItem => ({
+            type: 'expense-category',
+            value: cat,
+            group,
+            depth,
+          })),
           ...(group.subgroups || []).flatMap(child =>
             flattenExpenseGroup(child, depth + 1),
           ),
@@ -210,13 +208,11 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
             group.categories?.filter(
               cat => showHiddenCategories || !cat.hidden,
             ) || []
-          ).map(
-            (cat): BudgetItem => ({
-              type: 'income-category',
-              value: cat,
-              depth,
-            }),
-          ),
+          ).map((cat): BudgetItem => ({
+            type: 'income-category',
+            value: cat,
+            depth,
+          })),
           ...(group.subgroups || []).flatMap(child =>
             flattenIncomeGroup(child, depth + 1),
           ),

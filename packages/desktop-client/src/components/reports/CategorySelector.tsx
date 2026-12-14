@@ -53,10 +53,7 @@ export function CategorySelector({
     ...(group.subgroups ?? []).flatMap(subtreeCategories),
   ];
 
-  const tree = useMemo(
-    () => groupCategoryGroupsIntoTree(categoryGroups ?? []),
-    [categoryGroups],
-  );
+  const tree = groupCategoryGroupsIntoTree(categoryGroups ?? []);
 
   const selectAll: CategoryEntity[] = [];
   categoryGroups.map(categoryGroup =>

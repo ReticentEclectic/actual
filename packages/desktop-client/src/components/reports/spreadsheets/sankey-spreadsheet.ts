@@ -10,8 +10,8 @@ import type {
 import { t } from 'i18next';
 
 import { getColorScale } from '#components/reports/chart-theme';
-import type { useSpreadsheet } from '#hooks/useSpreadsheet';
 import { matchesCategoryFieldCondition } from '#components/reports/spreadsheets/matchesCategoryFieldCondition';
+import type { useSpreadsheet } from '#hooks/useSpreadsheet';
 import { aqlQuery } from '#queries/aqlQuery';
 
 type BudgetMonthCategory = {
@@ -454,19 +454,17 @@ export function createBudgetSpreadsheet(
     const months =
       end && end !== start ? monthUtils.rangeInclusive(start, end) : [start];
 
-    const [monthResponses, { grouped: allCategoryGroups }] = await Promise.all(
-      [
-        Promise.all(
-          months.map(
-            m =>
-              send('api/budget-month', {
-                month: m,
-              }) as unknown as Promise<BudgetMonthResponse>,
-          ),
+    const [monthResponses, { grouped: allCategoryGroups }] = await Promise.all([
+      Promise.all(
+        months.map(
+          m =>
+            send('api/budget-month', {
+              month: m,
+            }) as unknown as Promise<BudgetMonthResponse>,
         ),
-        send('get-categories'),
-      ],
-    );
+      ),
+      send('get-categories'),
+    ]);
 
     const accumulate_months = monthResponses.reduce(
       (acc, response, index) => {

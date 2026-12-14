@@ -1,6 +1,5 @@
-import { describe, expect, test } from 'vitest';
-
 import type { RuleConditionEntity } from '@actual-app/core/types/models';
+import { describe, expect, test } from 'vitest';
 
 import { matchesCategoryFieldCondition } from './matchesCategoryFieldCondition';
 

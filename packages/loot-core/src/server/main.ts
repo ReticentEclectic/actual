@@ -8,6 +8,7 @@ import type { StorageBackend } from '#platform/server/sqlite';
 import { q } from '#shared/query';
 import { amountToInteger, integerToAmount } from '#shared/util';
 import type { Handlers } from '#types/handlers';
+import type { RuleConditionEntity } from '#types/models';
 
 import { app as accountGroupsApp } from './account-groups/app';
 import { app as accountsApp } from './accounts/app';
@@ -45,7 +46,6 @@ import { app as toolsApp } from './tools/app';
 import { app as transactionsApp } from './transactions/app';
 import * as rules from './transactions/transaction-rules';
 import { redo, undo } from './undo';
-import type { RuleConditionEntity } from '#types/models';
 
 // handlers
 
