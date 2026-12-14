@@ -6,6 +6,7 @@ import * as monthUtils from '#shared/months';
 import { safeNumber } from '#shared/util';
 
 import { createCategory as createCategoryFromBase } from './base';
+import { computeCategoryDebtExcludedOverspend } from './debt';
 import { flatten2, number, sumAmounts, unflatten2 } from './util';
 
 function getBlankSheet(months) {
@@ -126,6 +127,10 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
       safeNumber(number(income) + number(fromLastMonth)),
   });
 
+  const prevMonth = `${prevSheetName.replace(/^budget/, '').slice(0, 4)}-${prevSheetName
+    .replace(/^budget/, '')
+    .slice(4)}`;
+
   sheet.get().createDynamic(sheetName, 'last-month-overspent', {
     initialValue: 0,
     dependencies: flatten2(
@@ -135,13 +140,34 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
       ]),
     ),
     run: (...data) => {
-      data = unflatten2(data);
+      const rows = unflatten2(data);
       return safeNumber(
-        data.reduce((total, [leftover, carryover]) => {
+        rows.reduce((total, [leftover, carryover], index) => {
           if (carryover) {
             return total;
           }
-          return total + Math.min(0, number(leftover));
+
+          const cat = expenseCategories[index];
+          let debtExcluded = 0;
+          if (cat && !sheet.get().getCellValue(prevSheetName, 'is-blank')) {
+            const budgeted = number(
+              sheet.get().getCellValue(prevSheetName, `budget-${cat.id}`),
+            );
+            const spent = number(
+              sheet.get().getCellValue(prevSheetName, `sum-amount-${cat.id}`),
+            );
+            // leftover = budgeted + spent + carryIn
+            const carryIn = number(leftover) - budgeted - spent;
+            debtExcluded = computeCategoryDebtExcludedOverspend(
+              cat.id,
+              prevMonth,
+              budgeted,
+              carryIn,
+            );
+          }
+
+          // Exclude overspend already moved into tracked_debt.
+          return total + Math.min(0, number(leftover) + debtExcluded);
         }, 0),
       );
     },
