@@ -2,7 +2,15 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import * as db from '#server/db';
 
-import { clampTrackedDebt, maxTrackedDebtForBalance } from './debt';
+import {
+  clampTrackedDebt,
+  debtHistoryId,
+  getDebtHistory,
+  maxTrackedDebtForBalance,
+  setTrackedDebt,
+  toDbMonth,
+  upsertDebtHistory,
+} from './debt';
 
 describe('maxTrackedDebtForBalance', () => {
   it('returns the absolute owed amount for a negative balance', () => {
@@ -35,6 +43,17 @@ describe('clampTrackedDebt', () => {
 
   it('allows tracked debt equal to the full owed balance', () => {
     expect(clampTrackedDebt(25000, -25000)).toBe(25000);
+  });
+});
+
+describe('debtHistoryId / toDbMonth', () => {
+  it('builds the {YYYYMM}-{accountId} id from a YYYY-MM month', () => {
+    expect(debtHistoryId('2024-01', 'card')).toBe('202401-card');
+    expect(toDbMonth('2024-01')).toBe(202401);
+  });
+
+  it('accepts an integer YYYYMM month', () => {
+    expect(debtHistoryId(202402, 'card')).toBe('202402-card');
   });
 });
 
@@ -103,5 +122,113 @@ describe('debt tracking schema columns', () => {
     expect(history?.amount).toBe(5000);
     expect(budget?.amount).toBe(3000);
     expect(meta?.minimum_payment).toBe(2500);
+  });
+});
+
+describe('debt_history snapshotting', () => {
+  beforeEach(global.emptyDatabase());
+
+  it('upsertDebtHistory inserts then updates the same month id', async () => {
+    const accountId = await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+    });
+
+    await upsertDebtHistory({
+      accountId,
+      month: '2024-01',
+      amount: 5000,
+    });
+    await upsertDebtHistory({
+      accountId,
+      month: '2024-01',
+      amount: 7500,
+    });
+
+    const rows = await getDebtHistory(accountId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: '202401-card',
+      account: accountId,
+      month: 202401,
+      amount: 7500,
+    });
+  });
+
+  it('setTrackedDebt clamps, writes tracked_debt, and snapshots history', async () => {
+    const accountId = await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+    });
+
+    const written = await setTrackedDebt({
+      accountId,
+      amount: 20000,
+      balance: -15000,
+      month: '2024-03',
+    });
+
+    expect(written).toBe(15000);
+
+    const account = await db.getAccount(accountId);
+    expect(account?.tracked_debt).toBe(15000);
+
+    const history = await getDebtHistory(accountId, '2024-03');
+    expect(history).toEqual([
+      {
+        id: '202403-card',
+        account: accountId,
+        month: 202403,
+        amount: 15000,
+      },
+    ]);
+  });
+
+  it('records a multi-month sequence and keeps prior months stable', async () => {
+    const accountId = await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+    });
+
+    await setTrackedDebt({
+      accountId,
+      amount: 10000,
+      balance: -50000,
+      month: '2024-01',
+    });
+    await setTrackedDebt({
+      accountId,
+      amount: 18000,
+      balance: -50000,
+      month: '2024-02',
+    });
+    await setTrackedDebt({
+      accountId,
+      amount: 12000,
+      balance: -40000,
+      month: '2024-03',
+    });
+
+    // Re-mutate an earlier month: later months must stay unchanged.
+    await setTrackedDebt({
+      accountId,
+      amount: 9000,
+      balance: -50000,
+      month: '2024-01',
+    });
+
+    const history = await getDebtHistory(accountId);
+    expect(
+      history.map(row => ({ month: row.month, amount: row.amount })),
+    ).toEqual([
+      { month: 202401, amount: 9000 },
+      { month: 202402, amount: 18000 },
+      { month: 202403, amount: 12000 },
+    ]);
+
+    const account = await db.getAccount(accountId);
+    expect(account?.tracked_debt).toBe(9000);
   });
 });
