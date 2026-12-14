@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Menu } from '@actual-app/components/menu';
 import type { MenuItemObject } from '@actual-app/components/menu';
 
+import { useAccounts } from '#hooks/useAccounts';
 import { trackingBudget } from '#spreadsheet/bindings';
 
 import { useTrackingSheetValue } from './TrackingBudgetComponents';
@@ -19,6 +20,10 @@ export function useBalanceMenu({
   onCarryover,
 }: BalanceMenuActions) {
   const { t } = useTranslation();
+  const { data: accounts = [] } = useAccounts();
+  const hasDebtTracking = accounts.some(
+    account => account.debt_tracking === 1 && !account.offbudget,
+  );
   const carryover = useTrackingSheetValue(
     trackingBudget.catCarryover(categoryId),
   );
@@ -38,7 +43,11 @@ export function useBalanceMenu({
       name: 'carryover',
       text: carryover
         ? t('Remove overspending rollover')
-        : t('Rollover overspending'),
+        : hasDebtTracking
+          ? t(
+              'Rollover overspending (card overspend uses debt tracking instead)',
+            )
+          : t('Rollover overspending'),
     },
   ];
 

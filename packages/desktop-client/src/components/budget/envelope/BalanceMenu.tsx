@@ -7,6 +7,7 @@ import type { MenuItemObject } from '@actual-app/components/menu';
 import type { IntegerAmount } from '@actual-app/core/shared/util';
 
 import { getGoalDifference } from '#components/budget/util';
+import { useAccounts } from '#hooks/useAccounts';
 import { useFeatureFlag } from '#hooks/useFeatureFlag';
 import { useFormat } from '#hooks/useFormat';
 import { envelopeBudget } from '#spreadsheet/bindings';
@@ -31,6 +32,10 @@ export function useBalanceMenu({
   const { t } = useTranslation();
   const isGoalTemplatesEnabled = useFeatureFlag('goalTemplatesEnabled');
   const format = useFormat();
+  const { data: accounts = [] } = useAccounts();
+  const hasDebtTracking = accounts.some(
+    account => account.debt_tracking === 1 && !account.offbudget,
+  );
 
   const carryover = useEnvelopeSheetValue(
     envelopeBudget.catCarryover(categoryId),
@@ -102,7 +107,11 @@ export function useBalanceMenu({
       name: 'carryover',
       text: carryover
         ? t('Remove overspending rollover')
-        : t('Rollover overspending'),
+        : hasDebtTracking
+          ? t(
+              'Rollover overspending (card overspend uses debt tracking instead)',
+            )
+          : t('Rollover overspending'),
     },
   ];
 

@@ -1,0 +1,5 @@
+BEGIN TRANSACTION;
+
+ALTER TABLE debt_budgets ADD COLUMN refund_release INTEGER DEFAULT 0;
+
+COMMIT;

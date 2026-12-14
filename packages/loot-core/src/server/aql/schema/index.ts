@@ -241,6 +241,7 @@ export const schema = {
     month: f('integer', { required: true }),
     account: f('id', { ref: 'accounts', required: true }),
     amount: f('integer', { default: 0 }),
+    refund_release: f('integer', { default: 0 }),
   },
   debt_account_meta: {
     id: f('id'),

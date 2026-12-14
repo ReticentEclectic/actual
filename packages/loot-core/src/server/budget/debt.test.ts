@@ -4,9 +4,10 @@ import * as db from '#server/db';
 import * as sheet from '#server/sheet';
 import * as monthUtils from '#shared/months';
 
-import { setBudget } from './actions';
+import { setBudget, setCategoryCarryover } from './actions';
 import * as budget from './base';
 import {
+  applyDebtBudgetRefundRelease,
   clampTrackedDebt,
   computeDebtAttribution,
   debtBudgetId,
@@ -20,6 +21,7 @@ import {
   getExtraPaidThisCycle,
   getFirstTransactionMonth,
   getOpeningBalanceAmount,
+  laterCycleRefundAgainstPrior,
   maxTrackedDebtForBalance,
   seedDebtFromOpeningBalance,
   seedTrackedDebt,
@@ -1043,3 +1045,272 @@ describe('debt account meta / extra paid / disable', () => {
     expect(await getDebtHistory('card')).toHaveLength(1);
   });
 });
+
+describe('laterCycleRefundAgainstPrior', () => {
+  it('caps refund credit to the prior baseline', () => {
+    expect(laterCycleRefundAgainstPrior(5000, 3000)).toBe(3000);
+    expect(laterCycleRefundAgainstPrior(5000, 8000)).toBe(5000);
+    expect(laterCycleRefundAgainstPrior(0, 3000)).toBe(0);
+  });
+});
+
+describe('refund settlement', () => {
+  beforeEach(global.emptyDatabase());
+  afterEach(global.emptyDatabase());
+
+  async function setupEnvelopeBudget() {
+    await db.insertCategoryGroup({
+      id: 'income-group',
+      name: 'Income',
+      is_income: 1,
+    });
+    await db.insertCategory({
+      id: 'income',
+      name: 'Income',
+      cat_group: 'income-group',
+      is_income: 1,
+    });
+    await db.insertCategoryGroup({
+      id: 'expenses',
+      name: 'Expenses',
+      is_income: 0,
+    });
+    await db.insertCategory({
+      id: 'groceries',
+      name: 'Groceries',
+      cat_group: 'expenses',
+      is_income: 0,
+    });
+
+    await db.insertAccount({ id: 'checking', name: 'Checking' });
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 0,
+    });
+
+    await sheet.loadSpreadsheet(db);
+    await budget.createBudget(['2024-01', '2024-02']);
+  }
+
+  it('same-cycle refund reverses accrual via net spend', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+    await db.insertTransaction({
+      id: 't-refund',
+      date: '2024-01-20',
+      account: 'card',
+      amount: 5000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    // Net card spend -10000 against 10000 budget → no unfunded debt.
+    const account = await db.getAccount('card');
+    expect(account?.tracked_debt).toBe(0);
+  });
+
+  it('later-cycle refund drops tracked_debt and releases Debt Owed budget', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(5000);
+
+    await setDebtBudget({
+      account: 'card',
+      month: '2024-02',
+      amount: 5000,
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const febSheet = monthUtils.sheetForMonth('2024-02');
+    const toBudgetBefore = numberOrZero(
+      sheet.getCellValue(febSheet, 'to-budget'),
+    );
+
+    await db.insertTransaction({
+      id: 't-refund',
+      date: '2024-02-10',
+      account: 'card',
+      amount: 3000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-02')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(2000);
+    expect(getDebtBudget({ account: 'card', month: '2024-02' })).toBe(2000);
+
+    const releaseRow = await db.first<{ refund_release: number }>(
+      `SELECT refund_release FROM debt_budgets WHERE id = ?`,
+      ['202402-card'],
+    );
+    expect(releaseRow?.refund_release).toBe(3000);
+
+    // Released Debt Owed dollars return to To Budget.
+    expect(sheet.getCellValue(febSheet, 'debt-budget-card')).toBe(2000);
+    expect(numberOrZero(sheet.getCellValue(febSheet, 'to-budget'))).toBe(
+      toBudgetBefore + 3000,
+    );
+
+    // Idempotent: settling again does not double-release.
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    expect(getDebtBudget({ account: 'card', month: '2024-02' })).toBe(2000);
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(2000);
+  });
+
+  it('applyDebtBudgetRefundRelease caps to budgeted amount and restores on zero', async () => {
+    await db.insertAccount({ id: 'card', name: 'Card', debt_tracking: 1 });
+    await setDebtBudget({
+      account: 'card',
+      month: '2024-03',
+      amount: 4000,
+    });
+
+    expect(
+      await applyDebtBudgetRefundRelease({
+        accountId: 'card',
+        month: '2024-03',
+        refundApplied: 5000,
+      }),
+    ).toEqual({ released: 4000, amount: 0 });
+    expect(getDebtBudget({ account: 'card', month: '2024-03' })).toBe(0);
+
+    expect(
+      await applyDebtBudgetRefundRelease({
+        accountId: 'card',
+        month: '2024-03',
+        refundApplied: 0,
+      }),
+    ).toEqual({ released: 0, amount: 4000 });
+    expect(getDebtBudget({ account: 'card', month: '2024-03' })).toBe(4000);
+  });
+});
+
+describe('carryover partitioned coexistence', () => {
+  beforeEach(global.emptyDatabase());
+  afterEach(global.emptyDatabase());
+
+  it('excludes debt-attributed overspend from carried leftover', async () => {
+    await db.insertCategoryGroup({
+      id: 'income-group',
+      name: 'Income',
+      is_income: 1,
+    });
+    await db.insertCategory({
+      id: 'income',
+      name: 'Income',
+      cat_group: 'income-group',
+      is_income: 1,
+    });
+    await db.insertCategoryGroup({
+      id: 'expenses',
+      name: 'Expenses',
+      is_income: 0,
+    });
+    await db.insertCategory({
+      id: 'groceries',
+      name: 'Groceries',
+      cat_group: 'expenses',
+      is_income: 0,
+    });
+    await db.insertAccount({ id: 'checking', name: 'Checking' });
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 0,
+    });
+
+    await sheet.loadSpreadsheet(db);
+    await budget.createBudget(['2024-01', '2024-02']);
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await setCategoryCarryover({
+      category: 'groceries',
+      startMonth: '2024-01',
+      flag: true,
+    });
+
+    // Checking overspend 50 + card overspend 50 (debt-attributed).
+    await db.insertTransaction({
+      id: 't-check',
+      date: '2024-01-05',
+      account: 'checking',
+      amount: -15000,
+      category: 'groceries',
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -5000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(5000);
+
+    const janSheet = monthUtils.sheetForMonth('2024-01');
+    const febSheet = monthUtils.sheetForMonth('2024-02');
+    // Jan leftover = 10000 - 20000 = -10000
+    expect(sheet.getCellValue(janSheet, 'leftover-groceries')).toBe(-10000);
+    // Feb carry-in excludes the 5000 debt portion → -5000, with no Feb activity.
+    expect(sheet.getCellValue(febSheet, 'leftover-groceries')).toBe(-5000);
+    // Carryover on ⇒ last-month-overspent still skips the category.
+    expect(sheet.getCellValue(febSheet, 'last-month-overspent')).toBe(0);
+  });
+});
+
+function numberOrZero(value: unknown): number {
+  return typeof value === 'number' ? value : 0;
+}
