@@ -285,6 +285,19 @@ function importAccounts(
           },
         });
         entityIdMap.set(account.id, id);
+
+        // TODO(debt-tracking): When wiring YNAB credit-card import, call the
+        // shared `debt/seed` handler if `account.debt_original_balance` is set:
+        //   send('debt/seed', {
+        //     accountId: id,
+        //     amount: Math.abs(account.debt_original_balance),
+        //     asOfMonth, // import month / earliest txn month
+        //     mode: 'replace',
+        //     source: 'ynab-import',
+        //   })
+        // and map `account.debt_minimum_payments` → debt_account_meta.
+        // Toggle-on Case A/B already use the same API (see budget/debt.ts).
+
         tick();
       }
     }),

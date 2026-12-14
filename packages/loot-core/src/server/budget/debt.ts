@@ -1,6 +1,6 @@
 /**
- * Clamp helpers, monthly `debt_history` snapshotting, and accrual for
- * the first-class `tracked_debt` primitive.
+ * Clamp helpers, monthly `debt_history` snapshotting, accrual, and
+ * toggle-on seeding for the first-class `tracked_debt` primitive.
  *
  * Invariant: tracked debt is never negative and never exceeds the
  * account's owed balance (`max(0, -balance)`). Writers must apply this
@@ -15,6 +15,11 @@
  * the remainder attributable to debt-tracked accounts accrues. That
  * portion is excluded from envelope `last-month-overspent` so Available
  * is not double-hit.
+ *
+ * Seeding: shared `debt/seed` API used by toggle-on Case A/B, opening-
+ * balance, manual override, and (later) YNAB import. When
+ * `debt_seed_month` is set, settle starts from that month with
+ * `debt_seed_amount` as the baseline so Case B seeds are not wiped.
  */
 
 import * as db from '#server/db';
@@ -22,6 +27,7 @@ import * as sheet from '#server/sheet';
 import { batchMessages } from '#server/sync';
 import * as monthUtils from '#shared/months';
 import type { AccountEntity } from '#types/models';
+import type { DebtSeedMode, DebtSeedSource } from '#types/models/debt';
 
 function getBudgetTypeFromSheet(): string {
   return sheet.get().meta().budgetType || 'envelope';
@@ -358,6 +364,27 @@ function sumDebtPaymentsForMonth(accountId: string, month: string): number {
   return row?.amount ?? 0;
 }
 
+/**
+ * Inbound transfer inflows for an account/month (positive cents). Used
+ * by Case A historical replay when treating transfers as debt payments.
+ */
+export function sumInboundTransfersForMonth(
+  accountId: string,
+  month: string,
+): number {
+  const { start, end } = monthUtils.bounds(month);
+  const row = db.firstSync<{ amount: number | null }>(
+    `SELECT SUM(amount) AS amount
+       FROM v_transactions_internal_alive t
+      WHERE t.account = ?
+        AND t.transfer_id IS NOT NULL
+        AND t.amount > 0
+        AND t.date >= ${start} AND t.date <= ${end}`,
+    [accountId],
+  );
+  return row?.amount ?? 0;
+}
+
 function monthsForDebtAccrual(hintMonths?: Iterable<string>): string[] {
   const meta = sheet.get().meta();
   const created: string[] = meta.createdMonths ? [...meta.createdMonths] : [];
@@ -369,6 +396,326 @@ function monthsForDebtAccrual(hintMonths?: Iterable<string>): string[] {
   }
 
   return [...months].sort();
+}
+
+/** Earliest transaction month for an account, or null if none. */
+export function getFirstTransactionMonth(
+  accountId: AccountEntity['id'],
+): string | null {
+  const row = db.firstSync<{ date: number | null }>(
+    `SELECT MIN(date) AS date FROM transactions
+      WHERE acct = ? AND isParent = 0 AND tombstone = 0`,
+    [accountId],
+  );
+  if (row?.date == null) {
+    return null;
+  }
+  const date = String(row.date);
+  return `${date.slice(0, 4)}-${date.slice(4, 6)}`;
+}
+
+/**
+ * Net starting-balance transaction amount for an account (integer cents).
+ * Negative when the account opened already owed.
+ */
+export function getOpeningBalanceAmount(
+  accountId: AccountEntity['id'],
+): number {
+  const row = db.firstSync<{ amount: number | null }>(
+    `SELECT SUM(amount) AS amount FROM transactions
+      WHERE acct = ? AND starting_balance_flag = 1
+        AND isParent = 0 AND tombstone = 0`,
+    [accountId],
+  );
+  return row?.amount ?? 0;
+}
+
+type AccountDebtSeed = {
+  seedMonth: number | null;
+  seedAmount: number;
+};
+
+function getAccountDebtSeed(accountId: string): AccountDebtSeed {
+  const account = db.firstSync<
+    Pick<db.DbAccount, 'debt_seed_amount' | 'debt_seed_month'>
+  >(`SELECT debt_seed_amount, debt_seed_month FROM accounts WHERE id = ?`, [
+    accountId,
+  ]);
+  return {
+    seedMonth: account?.debt_seed_month ?? null,
+    seedAmount: account?.debt_seed_amount ?? 0,
+  };
+}
+
+/**
+ * Shared seed API for toggle-on, opening-balance, manual override, and
+ * YNAB import. Idempotent for the same replace args. Always clamps.
+ */
+export async function seedTrackedDebt({
+  accountId,
+  amount,
+  asOfMonth,
+  mode,
+  source,
+}: {
+  accountId: AccountEntity['id'];
+  amount: number;
+  asOfMonth: string;
+  mode: DebtSeedMode;
+  source: DebtSeedSource;
+}): Promise<{
+  trackedDebt: number;
+  debtSeedAmount: number;
+  debtSeedMonth: number;
+  source: DebtSeedSource;
+}> {
+  const account = await db.getAccount(accountId);
+  if (!account) {
+    throw new Error(`Account ${accountId} not found`);
+  }
+
+  const balance = getAccountBalanceSync(accountId);
+  const currentTracked = account.tracked_debt ?? 0;
+  const proposed = mode === 'add' ? currentTracked + amount : amount;
+  const trackedDebt = clampTrackedDebt(proposed, balance);
+  const debtSeedMonth = toDbMonth(asOfMonth);
+  const debtSeedAmount =
+    mode === 'add' ? (account.debt_seed_amount ?? 0) + amount : amount;
+
+  await batchMessages(async () => {
+    await db.updateAccount({
+      id: accountId,
+      debt_tracking: 1,
+      tracked_debt: trackedDebt,
+      debt_seed_amount: debtSeedAmount,
+      debt_seed_month: debtSeedMonth,
+    });
+    await upsertDebtHistory({
+      accountId,
+      month: asOfMonth,
+      amount: trackedDebt,
+    });
+  });
+
+  return {
+    trackedDebt,
+    debtSeedAmount,
+    debtSeedMonth,
+    source,
+  };
+}
+
+/**
+ * Flag historical inbound transfers as debt payments so Case A replay
+ * and live `settleDebtAccrual` stay consistent.
+ */
+export async function markInboundTransfersAsDebtPayments(
+  accountId: AccountEntity['id'],
+): Promise<number> {
+  const rows = db.runQuery<{ id: string; transferred_id: string }>(
+    `SELECT id, transferred_id FROM transactions
+      WHERE acct = ?
+        AND transferred_id IS NOT NULL
+        AND amount > 0
+        AND isParent = 0
+        AND tombstone = 0
+        AND (is_debt_payment IS NULL OR is_debt_payment = 0)`,
+    [accountId],
+    true,
+  );
+
+  await batchMessages(async () => {
+    for (const row of rows) {
+      await db.updateTransaction({
+        id: row.id,
+        is_debt_payment: 1,
+      });
+      if (row.transferred_id) {
+        await db.updateTransaction({
+          id: row.transferred_id,
+          is_debt_payment: 1,
+        });
+      }
+    }
+  });
+
+  return rows.length;
+}
+
+/**
+ * Case A — enable debt tracking and replay history from first
+ * transaction month through current. Best-effort: mixed-account
+ * categories may not reconstruct perfectly.
+ */
+export async function enableDebtTrackingFromHistory({
+  accountId,
+  treatInboundTransfersAsPayments = true,
+}: {
+  accountId: AccountEntity['id'];
+  treatInboundTransfersAsPayments?: boolean;
+}): Promise<{
+  trackedDebt: number;
+  seedMonth: string | null;
+  unexplainedBalance: number;
+  openingBalanceAmount: number;
+}> {
+  const account = await db.getAccount(accountId);
+  if (!account) {
+    throw new Error(`Account ${accountId} not found`);
+  }
+
+  const firstMonth = getFirstTransactionMonth(accountId);
+  const seedMonth = firstMonth ?? monthUtils.currentMonth();
+  const endMonth = monthUtils.currentMonth();
+  const months = monthUtils.rangeInclusive(seedMonth, endMonth);
+
+  if (treatInboundTransfersAsPayments) {
+    await markInboundTransfersAsDebtPayments(accountId);
+  }
+
+  // Enable tracking without a seed baseline so settle can replay the
+  // full history. Audit fields (seed amount 0 + first month) are written
+  // after settle — seed_month means "as-of" for Case B/manual seeds and
+  // would freeze that month at 0 if set beforehand.
+  await db.updateAccount({
+    id: accountId,
+    debt_tracking: 1,
+    debt_seed_amount: null,
+    debt_seed_month: null,
+  });
+
+  await settleDebtAccrual(months);
+
+  const refreshed = await db.getAccount(accountId);
+  const trackedDebt = refreshed?.tracked_debt ?? 0;
+  const openingBalanceAmount = getOpeningBalanceAmount(accountId);
+  // Opening-balance debt cannot be reconstructed from category accrual.
+  // Funded card spend legitimately leaves owed > tracked_debt, so only
+  // report the opening-balance portion still missing from tracked debt.
+  const openingOwed = maxTrackedDebtForBalance(openingBalanceAmount);
+  const unexplainedBalance = Math.max(0, openingOwed - trackedDebt);
+
+  await db.updateAccount({
+    id: accountId,
+    debt_seed_amount: 0,
+    debt_seed_month: toDbMonth(seedMonth),
+  });
+
+  return {
+    trackedDebt,
+    seedMonth: firstMonth,
+    unexplainedBalance,
+    openingBalanceAmount,
+  };
+}
+
+/**
+ * Case B — seed tracked debt from a manual debt category's leftover
+ * (absolute value of a negative leftover). Does not rewrite categories.
+ */
+export async function enableDebtTrackingFromCategory({
+  accountId,
+  categoryId,
+  month = monthUtils.currentMonth(),
+}: {
+  accountId: AccountEntity['id'];
+  categoryId: string;
+  month?: string;
+}): Promise<{
+  trackedDebt: number;
+  categoryLeftover: number;
+  seedAmount: number;
+}> {
+  const account = await db.getAccount(accountId);
+  if (!account) {
+    throw new Error(`Account ${accountId} not found`);
+  }
+
+  const category = await db.first<{ id: string }>(
+    `SELECT id FROM categories WHERE id = ? AND tombstone = 0`,
+    [categoryId],
+  );
+  if (!category) {
+    throw new Error(`Category ${categoryId} not found`);
+  }
+
+  const sheetName = monthUtils.sheetForMonth(month);
+  const leftoverRaw = sheet
+    .get()
+    .getCellValueLoose(sheetName, `leftover-${categoryId}`);
+  let categoryLeftover = Number(leftoverRaw);
+  if (!Number.isFinite(categoryLeftover)) {
+    // Sheet may not be hydrated (importer / unit tests): approximate
+    // leftover as budgeted + spent for the month (no carry-in).
+    const budgetType = getBudgetTypeFromSheet();
+    const budgetTable =
+      budgetType === 'tracking' ? 'reflect_budgets' : 'zero_budgets';
+    const budgetRow = db.firstSync<{ amount: number | null }>(
+      `SELECT amount FROM ${budgetTable} WHERE month = ? AND category = ?`,
+      [toDbMonth(month), categoryId],
+    );
+    const { start, end } = monthUtils.bounds(month);
+    const spendRow = db.firstSync<{ amount: number | null }>(
+      `SELECT SUM(amount) AS amount FROM v_transactions_internal_alive
+        WHERE category = ? AND date >= ${start} AND date <= ${end}`,
+      [categoryId],
+    );
+    categoryLeftover = (budgetRow?.amount ?? 0) + (spendRow?.amount ?? 0);
+  }
+  // Negative leftover → positive debt seed.
+  const seedAmount = Math.max(0, -categoryLeftover);
+
+  const result = await seedTrackedDebt({
+    accountId,
+    amount: seedAmount,
+    asOfMonth: month,
+    mode: 'replace',
+    source: 'toggle-case-b',
+  });
+
+  return {
+    trackedDebt: result.trackedDebt,
+    categoryLeftover,
+    seedAmount,
+  };
+}
+
+/**
+ * Opening-balance / manual seed when Case A leaves unexplained owed
+ * balance (typical for negative starting balance with no overspend).
+ * Defaults to seeding the full owed balance.
+ */
+export async function seedDebtFromOpeningBalance({
+  accountId,
+  amount,
+  asOfMonth,
+  mode = 'replace',
+}: {
+  accountId: AccountEntity['id'];
+  amount?: number;
+  asOfMonth?: string;
+  mode?: DebtSeedMode;
+}): Promise<{
+  trackedDebt: number;
+  debtSeedAmount: number;
+  debtSeedMonth: number;
+  source: DebtSeedSource;
+}> {
+  const balance = getAccountBalanceSync(accountId);
+  const seedAmount =
+    amount != null ? amount : maxTrackedDebtForBalance(balance);
+  const month =
+    asOfMonth ??
+    getFirstTransactionMonth(accountId) ??
+    monthUtils.currentMonth();
+
+  return seedTrackedDebt({
+    accountId,
+    amount: seedAmount,
+    asOfMonth: month,
+    mode,
+    source: 'opening-balance',
+  });
 }
 
 /** Serialize settles so overlapping triggers cannot apply a stale write. */
@@ -384,7 +731,7 @@ export async function settleDebtAccrual(
 ): Promise<void> {
   const run = settleQueue.then(() => settleDebtAccrualNow(hintMonths));
   // Keep the queue alive even if a settle fails.
-  settleQueue = run.catch(() => {});
+  settleQueue = run.catch(() => undefined);
   await run;
 }
 
@@ -399,16 +746,21 @@ async function settleDebtAccrualNow(
   const months = monthsForDebtAccrual(hintMonths);
   const budgetType = getBudgetTypeFromSheet();
   const debtSet = new Set(debtIds);
+  const seeds = new Map(
+    debtIds.map(id => [id, getAccountDebtSeed(id)] as const),
+  );
 
-  // Accrual totals per account across the settled month range.
-  const accruedByAccount = new Map<string, number>(debtIds.map(id => [id, 0]));
-  const paymentsByAccount = new Map<string, number>(debtIds.map(id => [id, 0]));
+  if (months.length === 0) {
+    return;
+  }
+
   const runningByMonth = new Map<string, Map<string, number>>();
 
   for (const month of months) {
     const sheetName = monthUtils.sheetForMonth(month);
     const prevSheetName = monthUtils.sheetForMonth(monthUtils.prevMonth(month));
     const spendByCategory = getCategoryAccountSpendForMonth(month);
+    const dbMonth = toDbMonth(month);
 
     const expenseCategories = db.runQuery<{ id: string }>(
       `SELECT id FROM categories WHERE tombstone = 0 AND is_income = 0`,
@@ -424,7 +776,7 @@ async function settleDebtAccrualNow(
       // when sheet static cells have not been refreshed yet.
       const row = db.firstSync<{ amount: number | null }>(
         `SELECT amount FROM ${budgetTable} WHERE month = ? AND category = ?`,
-        [toDbMonth(month), cat.id],
+        [dbMonth, cat.id],
       );
       const budgeted =
         row?.amount ??
@@ -445,20 +797,34 @@ async function settleDebtAccrualNow(
     const runningThisMonth = new Map<string, number>();
 
     for (const accountId of debtIds) {
+      const seed = seeds.get(accountId)!;
+      // Positive seed_amount is an as-of baseline (Case B / opening /
+      // manual). seed_amount 0 with a seed_month is Case A audit only
+      // and must not freeze accrual.
+      const hasAsOfSeed = seed.seedMonth != null && seed.seedAmount > 0;
+
+      if (hasAsOfSeed && dbMonth < seed.seedMonth!) {
+        continue;
+      }
+
+      // As-of seed month: keep the seeded value. Accrual applies only in
+      // later months so we do not double-count spend already in the seed.
+      if (hasAsOfSeed && dbMonth === seed.seedMonth) {
+        runningThisMonth.set(accountId, seed.seedAmount);
+        continue;
+      }
+
       const monthAccrual = byAccount.get(accountId) || 0;
       const monthPayments = sumDebtPaymentsForMonth(accountId, month);
-      accruedByAccount.set(
-        accountId,
-        (accruedByAccount.get(accountId) || 0) + monthAccrual,
-      );
-      paymentsByAccount.set(
-        accountId,
-        (paymentsByAccount.get(accountId) || 0) + monthPayments,
-      );
 
-      const baseline = priorMonth
-        ? runningByMonth.get(priorMonth)?.get(accountId) || 0
-        : 0;
+      let baseline = 0;
+      if (priorMonth && runningByMonth.get(priorMonth)?.has(accountId)) {
+        baseline = runningByMonth.get(priorMonth)!.get(accountId) || 0;
+      } else if (hasAsOfSeed) {
+        // Seed month was before the settled range — start from seed.
+        baseline = seed.seedAmount;
+      }
+
       runningThisMonth.set(
         accountId,
         Math.max(0, baseline + monthAccrual - monthPayments),
@@ -477,6 +843,9 @@ async function settleDebtAccrualNow(
         continue;
       }
       for (const accountId of debtIds) {
+        if (!running.has(accountId)) {
+          continue;
+        }
         await upsertDebtHistory({
           accountId,
           month,
@@ -486,9 +855,10 @@ async function settleDebtAccrualNow(
     }
 
     for (const accountId of debtIds) {
-      const proposed =
-        (accruedByAccount.get(accountId) || 0) -
-        (paymentsByAccount.get(accountId) || 0);
+      const latestRunning = runningByMonth.get(latestMonth);
+      const proposed = latestRunning?.has(accountId)
+        ? latestRunning.get(accountId) || 0
+        : (seeds.get(accountId)?.seedAmount ?? 0);
       const balance = getAccountBalanceSync(accountId);
       // Persist live tracked_debt (and refresh latest-month history via clamp).
       const trackedDebt = clampTrackedDebt(proposed, balance);

@@ -10,8 +10,14 @@ import {
   clampTrackedDebt,
   computeDebtAttribution,
   debtHistoryId,
+  enableDebtTrackingFromCategory,
+  enableDebtTrackingFromHistory,
   getDebtHistory,
+  getFirstTransactionMonth,
+  getOpeningBalanceAmount,
   maxTrackedDebtForBalance,
+  seedDebtFromOpeningBalance,
+  seedTrackedDebt,
   settleDebtAccrual,
   setTrackedDebt,
   toDbMonth,
@@ -525,5 +531,301 @@ describe('debt accrual engine', () => {
 
     // Tracking has no last-month-overspent / To Budget double-count path.
     expect(budget.getBudgetType()).toBe('tracking');
+  });
+});
+
+describe('seedTrackedDebt shared API', () => {
+  beforeEach(global.emptyDatabase());
+
+  it('replace mode sets tracked_debt, seed metadata, and history', async () => {
+    const accountId = await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+    });
+    await db.insertTransaction({
+      id: 'bal',
+      date: '2024-01-01',
+      account: accountId,
+      amount: -20000,
+    });
+
+    const first = await seedTrackedDebt({
+      accountId,
+      amount: 15000,
+      asOfMonth: '2024-01',
+      mode: 'replace',
+      source: 'manual',
+    });
+
+    expect(first).toMatchObject({
+      trackedDebt: 15000,
+      debtSeedAmount: 15000,
+      debtSeedMonth: 202401,
+      source: 'manual',
+    });
+
+    const account = await db.getAccount(accountId);
+    expect(account?.debt_tracking).toBe(1);
+    expect(account?.tracked_debt).toBe(15000);
+    expect(account?.debt_seed_amount).toBe(15000);
+    expect(account?.debt_seed_month).toBe(202401);
+
+    // Idempotent: same replace args leave the same state.
+    const second = await seedTrackedDebt({
+      accountId,
+      amount: 15000,
+      asOfMonth: '2024-01',
+      mode: 'replace',
+      source: 'manual',
+    });
+    expect(second.trackedDebt).toBe(15000);
+    expect((await db.getAccount(accountId))?.tracked_debt).toBe(15000);
+  });
+
+  it('add mode increments tracked_debt and clamps to owed balance', async () => {
+    const accountId = await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 5000,
+      debt_seed_amount: 5000,
+      debt_seed_month: 202401,
+    });
+    await db.insertTransaction({
+      id: 'bal',
+      date: '2024-01-01',
+      account: accountId,
+      amount: -12000,
+    });
+
+    const result = await seedTrackedDebt({
+      accountId,
+      amount: 10000,
+      asOfMonth: '2024-02',
+      mode: 'add',
+      source: 'opening-balance',
+    });
+
+    // 5000 + 10000 = 15000 proposed, clamped to owed 12000.
+    expect(result.trackedDebt).toBe(12000);
+    expect(result.debtSeedAmount).toBe(15000);
+    expect((await db.getAccount(accountId))?.tracked_debt).toBe(12000);
+  });
+});
+
+describe('toggle-on Case A / B / opening-balance', () => {
+  beforeEach(global.emptyDatabase());
+  afterEach(global.emptyDatabase());
+
+  async function setupEnvelopeBudget() {
+    await db.insertCategoryGroup({
+      id: 'income-group',
+      name: 'Income',
+      is_income: 1,
+    });
+    await db.insertCategory({
+      id: 'income',
+      name: 'Income',
+      cat_group: 'income-group',
+      is_income: 1,
+    });
+    await db.insertCategoryGroup({
+      id: 'expenses',
+      name: 'Expenses',
+      is_income: 0,
+    });
+    await db.insertCategory({
+      id: 'groceries',
+      name: 'Groceries',
+      cat_group: 'expenses',
+      is_income: 0,
+    });
+    await db.insertCategory({
+      id: 'card-debt',
+      name: 'Card Payment',
+      cat_group: 'expenses',
+      is_income: 0,
+    });
+
+    await db.insertAccount({ id: 'checking', name: 'Checking' });
+    await db.insertAccount({ id: 'card', name: 'Card' });
+    await db.insertPayee({ name: '', transfer_acct: 'checking' });
+    await db.insertPayee({ name: '', transfer_acct: 'card' });
+
+    await sheet.loadSpreadsheet(db);
+    await budget.createBudget(['2024-01', '2024-02']);
+  }
+
+  it('Case A replays unfunded spend and treats inbound transfers as payments', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+
+    // Ordinary inbound transfer (not yet flagged) should count as a payment.
+    const transferCard = await db.first<db.DbPayee>(
+      `SELECT * FROM payees WHERE transfer_acct = 'card'`,
+    );
+    const paymentId = await db.insertTransaction({
+      id: 't-pay',
+      date: '2024-01-20',
+      account: 'checking',
+      amount: -3000,
+      payee: transferCard!.id,
+    });
+    await db.insertTransaction({
+      id: 't-pay-opp',
+      date: '2024-01-20',
+      account: 'card',
+      amount: 3000,
+      payee: (await db.first<db.DbPayee>(
+        `SELECT * FROM payees WHERE transfer_acct = 'checking'`,
+      ))!.id,
+      transfer_id: paymentId,
+    });
+    await db.updateTransaction({
+      id: paymentId,
+      transfer_id: 't-pay-opp',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+
+    const result = await enableDebtTrackingFromHistory({ accountId: 'card' });
+
+    // Accrual 5000 − payment 3000 = 2000
+    expect(result.trackedDebt).toBe(2000);
+    expect(result.seedMonth).toBe('2024-01');
+    expect(result.unexplainedBalance).toBe(0);
+
+    const account = await db.getAccount('card');
+    expect(account?.debt_tracking).toBe(1);
+    expect(account?.debt_seed_amount).toBe(0);
+    expect(account?.debt_seed_month).toBe(202401);
+
+    const inbound = await db.first<{ is_debt_payment: number }>(
+      `SELECT is_debt_payment FROM transactions WHERE id = ?`,
+      ['t-pay-opp'],
+    );
+    expect(inbound?.is_debt_payment).toBe(1);
+
+    const history = await getDebtHistory('card', '2024-01');
+    expect(history[0]?.amount).toBe(2000);
+  });
+
+  it('Case B seeds from a negative category leftover without rewriting categories', async () => {
+    await setupEnvelopeBudget();
+
+    // Manual debt-category workaround: budget 0, "debt" spend −8000 → leftover −8000.
+    await setBudget({
+      category: 'card-debt',
+      month: '2024-01',
+      amount: 0,
+    });
+    await db.insertTransaction({
+      id: 'debt-cat',
+      date: '2024-01-05',
+      account: 'card',
+      amount: -8000,
+      category: 'card-debt',
+    });
+    // Extra balance headroom so clamp does not shrink the seed.
+    await db.insertTransaction({
+      id: 'bal',
+      date: '2024-01-01',
+      account: 'card',
+      amount: -2000,
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-card-debt`);
+    await sheet.waitOnSpreadsheet();
+
+    const result = await enableDebtTrackingFromCategory({
+      accountId: 'card',
+      categoryId: 'card-debt',
+      month: '2024-01',
+    });
+
+    expect(result.categoryLeftover).toBe(-8000);
+    expect(result.seedAmount).toBe(8000);
+    expect(result.trackedDebt).toBe(8000);
+
+    const account = await db.getAccount('card');
+    expect(account?.debt_tracking).toBe(1);
+    expect(account?.tracked_debt).toBe(8000);
+    expect(account?.debt_seed_amount).toBe(8000);
+    expect(account?.debt_seed_month).toBe(202401);
+
+    // Category is unchanged (Case B never rewrites history).
+    const txn = await db.first<{ category: string }>(
+      `SELECT category FROM transactions WHERE id = ?`,
+      ['debt-cat'],
+    );
+    expect(txn?.category).toBe('card-debt');
+
+    // Settle must not wipe the Case B seed baseline.
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(8000);
+  });
+
+  it('opening-balance seed defaults to the full owed balance', async () => {
+    await db.insertAccount({ id: 'card', name: 'Card' });
+    await db.insertTransaction({
+      id: 'start',
+      date: '2024-01-01',
+      account: 'card',
+      amount: -25000,
+      starting_balance_flag: true,
+    });
+
+    expect(getOpeningBalanceAmount('card')).toBe(-25000);
+    expect(getFirstTransactionMonth('card')).toBe('2024-01');
+
+    const result = await seedDebtFromOpeningBalance({ accountId: 'card' });
+    expect(result.trackedDebt).toBe(25000);
+    expect(result.source).toBe('opening-balance');
+    expect(result.debtSeedAmount).toBe(25000);
+
+    const account = await db.getAccount('card');
+    expect(account?.debt_tracking).toBe(1);
+    expect(account?.tracked_debt).toBe(25000);
+  });
+
+  it('Case A reports unexplained opening-balance debt for a follow-up seed', async () => {
+    await setupEnvelopeBudget();
+
+    await db.insertTransaction({
+      id: 'start',
+      date: '2024-01-01',
+      account: 'card',
+      amount: -20000,
+      starting_balance_flag: true,
+    });
+
+    const result = await enableDebtTrackingFromHistory({ accountId: 'card' });
+    expect(result.trackedDebt).toBe(0);
+    expect(result.openingBalanceAmount).toBe(-20000);
+    expect(result.unexplainedBalance).toBe(20000);
+
+    const seeded = await seedDebtFromOpeningBalance({
+      accountId: 'card',
+      amount: result.unexplainedBalance,
+      asOfMonth: result.seedMonth ?? '2024-01',
+    });
+    expect(seeded.trackedDebt).toBe(20000);
   });
 });

@@ -16,6 +16,12 @@ import * as actions from './actions';
 import * as budget from './base';
 import * as cleanupGroupActions from './cleanup-groups';
 import * as cleanupActions from './cleanup-template';
+import {
+  enableDebtTrackingFromCategory,
+  enableDebtTrackingFromHistory,
+  seedDebtFromOpeningBalance,
+  seedTrackedDebt,
+} from './debt';
 import * as goalActions from './goal-template';
 import { sortCategories } from './sort-categories';
 import type { TemplateNotification } from './template-notification';
@@ -135,6 +141,10 @@ export type BudgetHandlers = {
   'budget/unmigrate-category-automations': typeof textTemplates.unmigrateCategoryAutomations;
   'budget/render-note-templates': typeof textTemplates.renderTemplatesAsText;
   'budget/create-cleanup-group': typeof cleanupGroupActions.createCleanupGroup;
+  'debt/seed': typeof seedTrackedDebt;
+  'debt/enable-from-history': typeof enableDebtTrackingFromHistory;
+  'debt/enable-from-category': typeof enableDebtTrackingFromCategory;
+  'debt/seed-from-opening-balance': typeof seedDebtFromOpeningBalance;
 };
 
 export const app = createApp<BudgetHandlers>();
@@ -258,6 +268,19 @@ app.method('budget/render-note-templates', textTemplates.renderTemplatesAsText);
 app.method(
   'budget/create-cleanup-group',
   mutator(undoable(cleanupGroupActions.createCleanupGroup)),
+);
+app.method('debt/seed', mutator(undoable(seedTrackedDebt)));
+app.method(
+  'debt/enable-from-history',
+  mutator(undoable(enableDebtTrackingFromHistory)),
+);
+app.method(
+  'debt/enable-from-category',
+  mutator(undoable(enableDebtTrackingFromCategory)),
+);
+app.method(
+  'debt/seed-from-opening-balance',
+  mutator(undoable(seedDebtFromOpeningBalance)),
 );
 
 // Server must return AQL entities not the raw DB data
