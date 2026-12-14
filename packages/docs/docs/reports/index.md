@@ -16,6 +16,7 @@ Currently, Actual comes with the following built-in widgets and reports:
 
 - [Cash Flow graph](#cash-flow-graph)
 - [Net Worth graph](#net-worth-graph)
+- [Debt History graph](#debt-history-graph)
 - [Spending Analysis report](#spending-analysis)
 - [Summary card](#summary-card)
 - [Calendar card](#calendar-card)
@@ -48,6 +49,10 @@ Use **Stacked** to separate balances by account over time (for example, savings 
 Stacked mode is harder to interpret when mixing positive-balance and negative-balance accounts.
 
 ![The Net Worth report in Stacked mode, filtered to savings and investment accounts](/img/reports/reports-net-worth-stacked@2x.webp)
+
+## Debt History Graph
+
+Debt history shows total **tracked debt** over time for accounts with debt tracking enabled. Add the widget from the Reports dashboard. It uses monthly debt snapshots, not category spend, so it stays separate from spending reports. See [Carrying Debt](../budgeting/credit-cards/carrying-debt.md) for how to enable debt tracking.
 
 ## Spending Analysis
 

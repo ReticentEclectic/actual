@@ -24,6 +24,7 @@ type DashboardWidgetMenuName =
   | 'cash-flow-card'
   | 'crossover-card'
   | 'custom-report'
+  | 'debt-history-card'
   | 'formula-card'
   | 'markdown-card'
   | 'net-worth-card'
@@ -57,6 +58,10 @@ export function getDashboardWidgetItems({
     {
       name: 'net-worth-card',
       text: t('Net worth graph'),
+    },
+    {
+      name: 'debt-history-card',
+      text: t('Debt history'),
     },
     {
       name: 'spending-card',

@@ -2,7 +2,7 @@
 
 If you pay off your credit card statement every month, then you will want to use this page to understand how Actual helps you work with your credit card to stay _Within the Budget_. In this case, you will _**not**_ create a separate Budget category for this credit card. Each transaction will be deducted from the Budget and Available funds as they are entered and categorized to a funded category.
 
-If you are unable to budget for and pay your credit card outstanding balance, see the [Carrying Debt](./carrying-debt.md) page for a step-by-step guide on how to set up Actual and track this debt in a safe and sustainable manner.
+If you are unable to budget for and pay your credit card outstanding balance, enable debt tracking and follow the [Carrying Debt](./carrying-debt.md) guide.
 
 **tl;dr. If you don't budget funds you don't have and don't spend money that is not covered in your budget, you will not incur any new debt and always have enough funds to pay for your new credit card purchases whenever you want!**
 
@@ -32,7 +32,7 @@ Every time we use the card, we choose a category with a positive Budget Balance.
 
 :::note
 
-See [Carrying Debt](./carrying-debt.md) for instructions on how we set up our account display. You can see examples of how we dealt with our other two debt carrying credit cards, too.
+Turning on Running balance and Cleared columns from the account menu makes statement reconciliation easier. If a card also carries a balance, see [Carrying Debt](./carrying-debt.md).
 
 :::
 
@@ -137,4 +137,4 @@ Be aware that when you do not pay **at least** the statement balance by the due 
 
 Hopefully after looking through this example you've seen that managing credit card spending safely can be pretty easy if you stay _Within the Budget_.
 
-On the other hand if some emergency comes up where you are unable to pay off the entire credit card statement, then you've overspent your money and are now in debt. This is perfectly okay, but it means that you need to switch over to following the [Carrying Debt](./carrying-debt.md) strategy for managing this debt.
+On the other hand if some emergency comes up where you are unable to pay off the entire credit card statement, then you've overspent your money and are now in debt. This is perfectly okay — enable debt tracking on the card and follow the [Carrying Debt](./carrying-debt.md) strategy so new purchases can keep their real categories while you pay the balance down.

@@ -47,6 +47,7 @@ export function isWidgetType(
     'sankey-card',
     'balance-forecast-card',
     'age-of-money-card',
+    'debt-history-card',
     'monte-carlo-card',
   ].includes(type);
 }

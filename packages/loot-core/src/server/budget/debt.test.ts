@@ -414,6 +414,66 @@ describe('debt accrual engine', () => {
     expect(cardTxn?.category).toBe('groceries');
   });
 
+  it('keeps Groceries spend in category reports when debt tracking is on', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+
+    await db.insertTransaction({
+      id: 't-check',
+      date: '2024-01-05',
+      account: 'checking',
+      amount: -6000,
+      category: 'groceries',
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -8000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    // Category report-style aggregation: group alive txns by category.
+    const byCategory = await db.all<{
+      category: string;
+      total: number;
+    }>(
+      `SELECT category, SUM(amount) AS total
+         FROM transactions
+        WHERE tombstone = 0 AND category IS NOT NULL
+        GROUP BY category`,
+    );
+    expect(byCategory).toEqual([
+      expect.objectContaining({ category: 'groceries', total: -14000 }),
+    ]);
+
+    // Sheet spent cell still reflects full Groceries spend (checking + card).
+    expect(
+      sheet.getCellValue(
+        monthUtils.sheetForMonth('2024-01'),
+        'sum-amount-groceries',
+      ),
+    ).toBe(-14000);
+
+    // Debt Owed is parallel storage — never a categories row for reports.
+    const debtCategory = await db.first(
+      `SELECT id FROM categories WHERE id = ? OR name = ?`,
+      ['card', 'Debt Owed'],
+    );
+    expect(debtCategory).toBeFalsy();
+  });
+
   it('excludes debt-attributed overspend from last-month-overspent', async () => {
     await setupEnvelopeBudget();
 

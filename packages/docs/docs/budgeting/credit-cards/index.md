@@ -3,7 +3,7 @@
 Using a credit card in any budgeting software can be confusing, and Actual is no different. Of all the questions that are asked about budgeting, credit card usage is near the top of the list so don't feel bad if you're a little confused.
 
 :::note
-Any Revolving Credit Account that has both purchases and payments in any month should be treated as a credit card, not as a loan. Use [Carrying Debt](./carrying-debt.md) if the balance is not paid off every month.
+Any Revolving Credit Account that has both purchases and payments in any month should be treated as a credit card, not as a loan. Use [Carrying Debt](./carrying-debt.md) (debt tracking) if the balance is not paid off every month.
 :::
 
 :::warning
@@ -12,7 +12,7 @@ We recommend that you place all your credit card accounts **On Budget**. You can
 
 If you pay off your credit card statement every month, then you will want to use the [Paying in Full](./paying-in-full.md) page to understand how Actual helps you work with your credit card to stay _Within the Budget_.
 
-If you are unable to budget for and pay your credit card outstanding balance **in any month**, then we also have you covered, see the [Carrying Debt](./carrying-debt.md) page for a step-by-step guide on how to set up Actual and track this debt in a safe and sustainable manner.
+If you are unable to budget for and pay your credit card outstanding balance **in any month**, enable debt tracking on the account and follow the [Carrying Debt](./carrying-debt.md) guide. Actual tracks the owed balance separately so purchases can stay in their real spending categories.
 
 **tl;dr. If you don't budget funds you don't have and don't spend money that is not covered in your budget, you will not incur any new debt and always have enough funds to pay for your new credit card purchases whenever you want!**
 
@@ -49,6 +49,6 @@ We highly recommend you follow the _Within the Budget_ strategy for credit card 
 
 :::note
 
-If you have recently moved to Actual from nYNAB or some other budgeting apps, you may notice that Actual doesn't use specific "credit card" accounts. Read through how Actual treats credit cards above and follow the examples in [Paying in Full](./paying-in-full.md) and in [Carrying Debt](./carrying-debt.md) to learn how Actual handles credit cards.
+If you have recently moved to Actual from nYNAB or some other budgeting apps, you may notice that Actual doesn't use separate credit-card payment categories the way those apps do. Read through how Actual treats credit cards above and follow [Paying in Full](./paying-in-full.md) and [Carrying Debt](./carrying-debt.md) to learn the recommended workflows.
 
 :::

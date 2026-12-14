@@ -398,6 +398,16 @@ export type AgeOfMoneyWidget = AbstractWidget<
   } | null
 >;
 
+export type DebtHistoryWidget = AbstractWidget<
+  'debt-history-card',
+  {
+    name?: string;
+    timeFrame?: TimeFrame;
+    /** When set, only these debt-tracking accounts are included. */
+    accountIds?: string[];
+  } | null
+>;
+
 type SpecializedWidget =
   | NetWorthWidget
   | CashFlowWidget
@@ -411,6 +421,7 @@ type SpecializedWidget =
   | FormulaWidget
   | SankeyWidget
   | AgeOfMoneyWidget
+  | DebtHistoryWidget
   | BalanceForecastWidget;
 export type DashboardWidgetEntity = SpecializedWidget | CustomReportWidget;
 export type NewDashboardWidgetEntity = Omit<

@@ -122,8 +122,8 @@ way of reporting your spending habits.
 
 2. **Debt**. Create a separate category group if you have more than one kind of debt. Typical
    categories in this group are Mortgage, Car Payments, Student Loans, Short Term Credit.
-   Should you put your credit card debts in this category?
-   The answer is _it depends_. For some input on this, please read our article on 
+   For revolving credit cards with a carried balance, prefer account **debt tracking**
+   instead of a manual debt category — see
    [Carrying Debt](../budgeting/credit-cards/carrying-debt.md).
 
 3. **Daily expenses**. Group your everyday expenses for a more organized and convenient way

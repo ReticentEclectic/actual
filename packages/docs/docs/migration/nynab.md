@@ -193,15 +193,14 @@ Once you have the JSON file, proceed to [Import the JSON File](#import-the-json-
 
 #### Credit Cards
 
-If you import credit cards with previous debt, you must handle these differently. Otherwise, your budget months will show overspending. Actual does not handle carrying over debt the same way, but offers a more manual approach.
+If you import credit cards with previous debt, enable **debt tracking** on each card instead of moving purchases into a debt category. That keeps category reports accurate while Actual tracks the owed balance separately.
 
-1. From the Budget screen, create a category named `Credit Card` (perhaps under a Category Group of `Debt`).
-2. Change all overspent transactions to have their category be this `Credit Card` category.
-3. On the first month of overspending for this category, click on the Balance (it should show red) and select `Rollover overspending`.
-4. Next, you must assign money each historical month to cover any payments of the `Credit Card` category. Open YNAB and look through each month to find the "extra" amount assigned to the card. (To find the "extra," open YNAB and look through each month. Find the amount assigned to the card in excess of any additional monthly spending, which is how much was used to pay the debt on the credit card.) Put this amount in your `Credit Card` category in Actual.
-5. If your budget isn't zeroing out yet, follow the instructions below in _Hold For Next Month_.
+1. Open the credit card account and choose **Enable debt tracking** from the account menu.
+2. Use **Rebuild from history** when purchases stayed in real categories, or **Seed from a debt category** / **Set a starting amount** when you need to enter the current owed balance yourself.
+3. Budget monthly payments in the **Debt Owed** group, and mark transfers to the card as debt payments.
+4. If your budget isn't zeroing out yet for other reasons, follow the instructions below in _Hold For Next Month_.
 
-A full description of how to carry over debt can be found in [our Carrying Debt article.](https://actualbudget.org/docs/budgeting/credit-cards/carrying-debt)
+A full description of debt tracking — including how to migrate from a manual debt category — is in [Carrying Debt](../budgeting/credit-cards/carrying-debt.md).
 
 ### Fix Money Leftover in To Budget
 
