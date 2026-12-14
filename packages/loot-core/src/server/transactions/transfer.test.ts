@@ -1,5 +1,6 @@
 // @ts-strict-ignore
 import { expectSnapshotWithDiffer } from '#mocks/util';
+import { setTrackedDebt } from '#server/budget/debt';
 import * as db from '#server/db';
 
 import * as transfer from './transfer';
@@ -35,6 +36,44 @@ async function prepareDatabase() {
   });
 }
 
+/** Checking + debt-tracked credit card with prior balance/debt. */
+async function prepareDebtAccounts({
+  cardBalance = -20000,
+  trackedDebt = 15000,
+}: {
+  cardBalance?: number;
+  trackedDebt?: number;
+} = {}) {
+  await prepareDatabase();
+  await db.updateAccount({
+    id: 'two',
+    name: 'two',
+    debt_tracking: 1,
+    offbudget: 0,
+    closed: 0,
+  });
+
+  // Seed card balance without going through transfer hooks.
+  await db.insertTransaction({
+    account: 'two',
+    amount: cardBalance,
+    date: '2016-12-01',
+    notes: 'prior card balance',
+  });
+  await setTrackedDebt({
+    accountId: 'two',
+    amount: trackedDebt,
+    balance: cardBalance,
+    month: '2016-12',
+  });
+
+  return {
+    transferCard: await db.first<db.DbPayee>(
+      "SELECT * FROM payees WHERE transfer_acct = 'two'",
+    ),
+  };
+}
+
 type Transaction = {
   account: string;
   amount: number;
@@ -47,6 +86,7 @@ type Transaction = {
   is_parent?: boolean;
   is_child?: boolean;
   parent_id?: string;
+  is_debt_payment?: boolean;
 };
 
 describe('Transfer', () => {
@@ -217,5 +257,199 @@ describe('Transfer', () => {
     child = await db.getTransaction(child.id);
     expect(child.transfer_id).not.toBe(parent.transfer_id);
     expect(child.payee).toBe(transferOne.id);
+  });
+});
+
+describe('Debt-payment transfers', () => {
+  test('flagged payment decrements destination tracked_debt and stays categoryless', async () => {
+    const { transferCard } = await prepareDebtAccounts();
+
+    let transaction: Transaction = {
+      account: 'one',
+      amount: -5000,
+      payee: transferCard.id,
+      date: '2017-01-15',
+      category: '1',
+      is_debt_payment: true,
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+
+    transaction = await db.getTransaction(transaction.id);
+    const opposite = await db.getTransaction(transaction.transfer_id);
+
+    expect(transaction.category).toBeNull();
+    expect(opposite.category).toBeNull();
+    expect(transaction.is_debt_payment).toBe(true);
+    expect(opposite.is_debt_payment).toBe(true);
+    expect(opposite.account).toBe('two');
+    expect(opposite.amount).toBe(5000);
+
+    const card = await db.getAccount('two');
+    expect(card?.tracked_debt).toBe(10000);
+
+    const history = await db.first<{ amount: number }>(
+      `SELECT amount FROM debt_history WHERE id = ?`,
+      ['201701-two'],
+    );
+    expect(history?.amount).toBe(10000);
+  });
+
+  test('ordinary transfers do not change tracked_debt', async () => {
+    const { transferCard } = await prepareDebtAccounts();
+
+    const transaction: Transaction = {
+      account: 'one',
+      amount: -5000,
+      payee: transferCard.id,
+      date: '2017-01-15',
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+
+    const card = await db.getAccount('two');
+    expect(card?.tracked_debt).toBe(15000);
+
+    const primary = await db.getTransaction(transaction.id);
+    const opposite = await db.getTransaction(primary.transfer_id);
+    expect(primary.is_debt_payment).toBeFalsy();
+    expect(opposite.is_debt_payment).toBeFalsy();
+  });
+
+  test('deleting a debt payment restores tracked_debt', async () => {
+    const { transferCard } = await prepareDebtAccounts();
+
+    let transaction: Transaction = {
+      account: 'one',
+      amount: -4000,
+      payee: transferCard.id,
+      date: '2017-01-15',
+      is_debt_payment: true,
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(11000);
+
+    transaction = await db.getTransaction(transaction.id);
+    await db.deleteTransaction(transaction);
+    await transfer.onDelete(transaction);
+
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(15000);
+  });
+
+  test('unflagging a debt payment restores tracked_debt', async () => {
+    const { transferCard } = await prepareDebtAccounts();
+
+    let transaction: Transaction = {
+      account: 'one',
+      amount: -4000,
+      payee: transferCard.id,
+      date: '2017-01-15',
+      is_debt_payment: true,
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+
+    transaction = await db.getTransaction(transaction.id);
+    transaction = { ...transaction, is_debt_payment: false };
+    await db.updateTransaction(transaction);
+    await transfer.onUpdate(transaction);
+
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(15000);
+
+    const primary = await db.getTransaction(transaction.id);
+    const opposite = await db.getTransaction(primary.transfer_id);
+    expect(primary.is_debt_payment).toBe(false);
+    expect(opposite.is_debt_payment).toBe(false);
+  });
+
+  test('changing a debt payment amount adjusts tracked_debt by the delta', async () => {
+    const { transferCard } = await prepareDebtAccounts();
+
+    let transaction: Transaction = {
+      account: 'one',
+      amount: -5000,
+      payee: transferCard.id,
+      date: '2017-01-15',
+      is_debt_payment: true,
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(10000);
+
+    transaction = await db.getTransaction(transaction.id);
+    transaction = { ...transaction, amount: -3000 };
+    await db.updateTransaction(transaction);
+    await transfer.onUpdate(transaction);
+
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(12000);
+    const opposite = await db.getTransaction(transaction.transfer_id);
+    expect(opposite.amount).toBe(3000);
+  });
+
+  test('overpayment clamps tracked_debt to zero', async () => {
+    const { transferCard } = await prepareDebtAccounts({
+      cardBalance: -5000,
+      trackedDebt: 5000,
+    });
+
+    const transaction: Transaction = {
+      account: 'one',
+      amount: -8000,
+      payee: transferCard.id,
+      date: '2017-01-15',
+      is_debt_payment: true,
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+
+    const card = await db.getAccount('two');
+    // Balance after payment: -5000 + 8000 = 3000 → max tracked debt is 0
+    expect(card?.tracked_debt).toBe(0);
+  });
+
+  test('payment entered on the debt account side also decrements tracked_debt', async () => {
+    const { transferCard: _unused } = await prepareDebtAccounts();
+    const transferChecking = await db.first<db.DbPayee>(
+      "SELECT * FROM payees WHERE transfer_acct = 'one'",
+    );
+
+    const transaction: Transaction = {
+      account: 'two',
+      amount: 2500,
+      payee: transferChecking.id,
+      date: '2017-01-20',
+      is_debt_payment: true,
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(12500);
+  });
+
+  test('restores tracked_debt when both transfer legs are already gone', async () => {
+    const { transferCard } = await prepareDebtAccounts();
+
+    let transaction: Transaction = {
+      account: 'one',
+      amount: -4000,
+      payee: transferCard.id,
+      date: '2017-01-15',
+      is_debt_payment: true,
+    };
+    transaction.id = await db.insertTransaction(transaction);
+    await transfer.onInsert(transaction);
+
+    transaction = await db.getTransaction(transaction.id);
+    const oppositeId = transaction.transfer_id;
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(11000);
+
+    // Simulate deleting both legs before transfer hooks run.
+    await db.deleteTransaction({ id: transaction.id });
+    await db.deleteTransaction({ id: oppositeId });
+    await transfer.onDelete(transaction);
+
+    expect((await db.getAccount('two'))?.tracked_debt).toBe(15000);
   });
 });
