@@ -38,6 +38,10 @@ export type DbAccount = {
     | 'not-configured'
     | null;
   account_group_id?: DbAccountGroup['id'] | null;
+  debt_tracking?: 1 | 0;
+  tracked_debt?: number;
+  debt_seed_amount?: number | null;
+  debt_seed_month?: number | null;
 };
 
 export type DbAccountGroup = {
@@ -208,10 +212,32 @@ export type DbTransaction = {
   tombstone: 1 | 0;
   cleared: 1 | 0;
   reconciled: 1 | 0;
+  is_debt_payment?: 1 | 0;
   // Unused in the codebase
   pending?: 1 | 0 | null;
   location?: string | null;
   type?: string | null;
+};
+
+export type DbDebtHistory = {
+  id: string;
+  account: DbAccount['id'];
+  month: number;
+  amount: number;
+};
+
+export type DbDebtBudget = {
+  id: string;
+  month: number;
+  account: DbAccount['id'];
+  amount: number;
+};
+
+export type DbDebtAccountMeta = {
+  id: DbAccount['id'];
+  minimum_payment?: number | null;
+  minimum_payment_month?: number | null;
+  tombstone: 1 | 0;
 };
 
 export type DbReflectBudget = {
@@ -318,6 +344,7 @@ export type DbViewTransactionInternal = {
   cleared: DbTransaction['cleared'];
   tombstone: DbTransaction['tombstone'];
   reconciled: DbTransaction['reconciled'];
+  is_debt_payment?: DbTransaction['is_debt_payment'];
 };
 
 export type DbViewTransactionInternalAlive = DbViewTransactionInternal;

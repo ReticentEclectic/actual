@@ -10,6 +10,10 @@ export type AccountEntity = {
   last_reconciled: string | null;
   tombstone: 0 | 1;
   account_group_id: AccountGroupEntity['id'] | null;
+  debt_tracking?: 0 | 1;
+  tracked_debt?: number;
+  debt_seed_amount?: number | null;
+  debt_seed_month?: number | null;
 
   // Sync fields
   account_id: string | null;

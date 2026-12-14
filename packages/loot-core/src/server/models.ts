@@ -67,7 +67,7 @@ export const accountModel = {
     requiredFields(
       'account',
       account,
-      update ? ['name', 'offbudget', 'closed'] : ['name'],
+      update ? ['name', 'offbudget', 'closed', 'debt_tracking'] : ['name'],
       update,
     );
 

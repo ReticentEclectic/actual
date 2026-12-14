@@ -23,6 +23,7 @@ export type TransactionEntity = {
   sort_order?: number;
   cleared?: boolean;
   reconciled?: boolean;
+  is_debt_payment?: boolean;
   tombstone?: boolean;
   forceUpcoming?: boolean;
   schedule?: ScheduleEntity['id'];

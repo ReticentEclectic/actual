@@ -51,6 +51,7 @@ export const schema = {
     sort_order: f('float', { default: () => Date.now() }),
     cleared: f('boolean', { default: true }),
     reconciled: f('boolean', { default: false }),
+    is_debt_payment: f('boolean', { default: false }),
     tombstone: f('boolean'),
     schedule: f('id', { ref: 'schedules' }),
     raw_synced_data: f('string'),
@@ -79,6 +80,10 @@ export const schema = {
     last_sync: f('string'),
     bank_sync_status: f('string'),
     account_group_id: f('id', { ref: 'account_groups' }),
+    debt_tracking: f('boolean', { default: false }),
+    tracked_debt: f('integer', { default: 0 }),
+    debt_seed_amount: f('integer'),
+    debt_seed_month: f('integer'),
   },
   account_groups: {
     id: f('id'),
@@ -223,6 +228,24 @@ export const schema = {
     latitude: f('float', { required: true }),
     longitude: f('float', { required: true }),
     created_at: f('integer', { required: true }),
+    tombstone: f('boolean'),
+  },
+  debt_history: {
+    id: f('id'),
+    account: f('id', { ref: 'accounts', required: true }),
+    month: f('integer', { required: true }),
+    amount: f('integer', { default: 0 }),
+  },
+  debt_budgets: {
+    id: f('id'),
+    month: f('integer', { required: true }),
+    account: f('id', { ref: 'accounts', required: true }),
+    amount: f('integer', { default: 0 }),
+  },
+  debt_account_meta: {
+    id: f('id'),
+    minimum_payment: f('integer'),
+    minimum_payment_month: f('integer'),
     tombstone: f('boolean'),
   },
 };
