@@ -1,4 +1,5 @@
 import type { AccountEntity } from './account';
+import type { CategoryEntity } from './category';
 
 /** Monthly end-of-month (or last-known-in-month) tracked debt snapshot. */
 export type DebtHistoryEntity = {
@@ -22,4 +23,68 @@ export type DebtAccountMetaEntity = {
   minimum_payment: number | null;
   minimum_payment_month: number | null;
   tombstone?: 0 | 1;
+};
+
+/** Who/what initiated a `debt/seed` write (audit + importer reuse). */
+export type DebtSeedSource =
+  | 'toggle-case-a'
+  | 'toggle-case-b'
+  | 'opening-balance'
+  | 'ynab-import'
+  | 'manual';
+
+export type DebtSeedMode = 'replace' | 'add';
+
+/** Arguments for the shared `debt/seed` handler. */
+export type SeedTrackedDebtArgs = {
+  accountId: AccountEntity['id'];
+  /** Integer cents of debt to seed (positive = owed). */
+  amount: number;
+  /** `YYYY-MM` month the seed applies as of. */
+  asOfMonth: string;
+  mode: DebtSeedMode;
+  source: DebtSeedSource;
+};
+
+export type SeedTrackedDebtResult = {
+  trackedDebt: number;
+  debtSeedAmount: number;
+  debtSeedMonth: number;
+  source: DebtSeedSource;
+};
+
+export type EnableDebtTrackingFromHistoryArgs = {
+  accountId: AccountEntity['id'];
+  /**
+   * When true (default), historical inbound transfers are treated as
+   * debt payments for replay and flagged `is_debt_payment` so live
+   * settle stays consistent.
+   */
+  treatInboundTransfersAsPayments?: boolean;
+};
+
+export type EnableDebtTrackingFromHistoryResult = {
+  trackedDebt: number;
+  seedMonth: string | null;
+  /** Positive cents of owed balance not explained by replay. */
+  unexplainedBalance: number;
+  openingBalanceAmount: number;
+};
+
+export type EnableDebtTrackingFromCategoryArgs = {
+  accountId: AccountEntity['id'];
+  categoryId: CategoryEntity['id'];
+  /** Month whose category leftover supplies the seed (default: current). */
+  month?: string;
+};
+
+export type SeedDebtFromOpeningBalanceArgs = {
+  accountId: AccountEntity['id'];
+  /**
+   * Explicit seed in cents. Defaults to `max(0, -balance)` (full owed
+   * balance), which covers unexplained opening-balance debt.
+   */
+  amount?: number;
+  asOfMonth?: string;
+  mode?: DebtSeedMode;
 };
