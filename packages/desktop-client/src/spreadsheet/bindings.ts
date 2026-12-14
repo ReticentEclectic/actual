@@ -193,6 +193,13 @@ export const envelopeBudget = {
   catCarryover: envelopeParametrizedField('carryover'),
   catGoal: envelopeParametrizedField('goal'),
   catLongGoal: envelopeParametrizedField('long-goal'),
+
+  debtBudgeted: envelopeParametrizedField('debt-budget'),
+  debtSumAmount: envelopeParametrizedField('debt-sum-amount'),
+  debtBalance: envelopeParametrizedField('debt-leftover'),
+  debtGroupBudgeted: 'debt-group-budget',
+  debtGroupSumAmount: 'debt-group-sum-amount',
+  debtGroupBalance: 'debt-group-leftover',
 } satisfies BudgetType<'envelope-budget'>;
 
 export const trackingBudget = {
@@ -217,4 +224,11 @@ export const trackingBudget = {
   catCarryover: trackingParametrizedField('carryover'),
   catGoal: trackingParametrizedField('goal'),
   catLongGoal: trackingParametrizedField('long-goal'),
+
+  debtBudgeted: trackingParametrizedField('debt-budget'),
+  debtSumAmount: trackingParametrizedField('debt-sum-amount'),
+  debtBalance: trackingParametrizedField('debt-leftover'),
+  debtGroupBudgeted: 'debt-group-budget',
+  debtGroupSumAmount: 'debt-group-sum-amount',
+  debtGroupBalance: 'debt-group-leftover',
 } satisfies BudgetType<'tracking-budget'>;

@@ -742,7 +742,9 @@ async function _sendMessages(messages: Message[]): Promise<void> {
 
 let IS_BATCHING = false;
 let _BATCHED: Message[] = [];
-export async function batchMessages(func: () => Promise<void>): Promise<void> {
+export async function batchMessages(
+  func: () => void | Promise<void>,
+): Promise<void> {
   if (IS_BATCHING) {
     await func();
     return;
@@ -752,6 +754,8 @@ export async function batchMessages(func: () => Promise<void>): Promise<void> {
   let batched: Message[] = [];
 
   try {
+    // Sync callbacks must not `await` inside: that yields while IS_BATCHING is
+    // true and lets unrelated writes (e.g. setBudget) join this batch.
     await func();
   } catch (e) {
     void errorHandler(e);

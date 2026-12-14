@@ -619,6 +619,14 @@ type ApplyBudgetActionPayload =
       };
     }
   | {
+      type: 'debt-budget-amount';
+      month: string;
+      args: {
+        account: string;
+        amount: number;
+      };
+    }
+  | {
       type: 'copy-last';
       month: string;
       args?: never;
@@ -826,6 +834,13 @@ export function useBudgetActions() {
           await send('budget/budget-amount', {
             month,
             category: args.category,
+            amount: args.amount,
+          });
+          return null;
+        case 'debt-budget-amount':
+          await send('debt/set-budget', {
+            month,
+            account: args.account,
             amount: args.amount,
           });
           return null;

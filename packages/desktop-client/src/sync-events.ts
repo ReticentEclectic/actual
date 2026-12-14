@@ -25,6 +25,7 @@ import { getUserData, signOut } from './users/usersSlice';
 const BUDGET_BOUNDS_TABLES = [
   'zero_budgets',
   'reflect_budgets',
+  'debt_budgets',
   'transactions',
   'categories',
   'preferences',

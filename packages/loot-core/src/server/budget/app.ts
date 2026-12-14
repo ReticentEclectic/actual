@@ -19,8 +19,10 @@ import * as cleanupActions from './cleanup-template';
 import {
   enableDebtTrackingFromCategory,
   enableDebtTrackingFromHistory,
+  getDebtTrackedAccountIds,
   seedDebtFromOpeningBalance,
   seedTrackedDebt,
+  setDebtBudget,
 } from './debt';
 import * as goalActions from './goal-template';
 import { sortCategories } from './sort-categories';
@@ -145,6 +147,7 @@ export type BudgetHandlers = {
   'debt/enable-from-history': typeof enableDebtTrackingFromHistory;
   'debt/enable-from-category': typeof enableDebtTrackingFromCategory;
   'debt/seed-from-opening-balance': typeof seedDebtFromOpeningBalance;
+  'debt/set-budget': typeof setDebtBudget;
 };
 
 export const app = createApp<BudgetHandlers>();
@@ -282,6 +285,7 @@ app.method(
   'debt/seed-from-opening-balance',
   mutator(undoable(seedDebtFromOpeningBalance)),
 );
+app.method('debt/set-budget', mutator(undoable(setDebtBudget)));
 
 // Server must return AQL entities not the raw DB data
 async function getCategories({ hidden }: { hidden?: boolean } = {}) {
@@ -359,6 +363,19 @@ async function envelopeBudgetMonth({ month }: { month: string }) {
     }
   }
 
+  values = values.concat([
+    value('debt-group-budget'),
+    value('debt-group-sum-amount'),
+    value('debt-group-leftover'),
+  ]);
+  for (const accountId of getDebtTrackedAccountIds()) {
+    values = values.concat([
+      value(`debt-budget-${accountId}`),
+      value(`debt-sum-amount-${accountId}`),
+      value(`debt-leftover-${accountId}`),
+    ]);
+  }
+
   return values;
 }
 
@@ -403,6 +420,19 @@ async function trackingBudgetMonth({ month }: { month: string }) {
         values.push(value(`carryover-${cat.id}`));
       }
     }
+  }
+
+  values = values.concat([
+    value('debt-group-budget'),
+    value('debt-group-sum-amount'),
+    value('debt-group-leftover'),
+  ]);
+  for (const accountId of getDebtTrackedAccountIds()) {
+    values = values.concat([
+      value(`debt-budget-${accountId}`),
+      value(`debt-sum-amount-${accountId}`),
+      value(`debt-leftover-${accountId}`),
+    ]);
   }
 
   return values;

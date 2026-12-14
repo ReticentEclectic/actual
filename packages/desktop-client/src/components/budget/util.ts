@@ -12,6 +12,7 @@ import {
 } from '@actual-app/core/shared/util';
 import type { Handlers } from '@actual-app/core/types/handlers';
 import type {
+  AccountEntity,
   CategoryEntity,
   CategoryGroupEntity,
 } from '@actual-app/core/types/models';
@@ -22,6 +23,63 @@ import type { DropPosition } from '#components/sort';
 import type { useSpreadsheet } from '#hooks/useSpreadsheet';
 
 import { getValidMonthBounds } from './MonthsContext';
+
+/** Client-only synthetic group id for the Debt Owed budget block. */
+export const DEBT_OWED_GROUP_ID = 'debt-owed';
+
+/** Synthetic leaf representing a debt-tracked account in Debt Owed. */
+export type DebtOwedLeaf = {
+  id: AccountEntity['id'];
+  name: string;
+  group: typeof DEBT_OWED_GROUP_ID;
+  tracked_debt: number;
+};
+
+export type DebtOwedGroup = {
+  id: typeof DEBT_OWED_GROUP_ID;
+  name: string;
+  categories: DebtOwedLeaf[];
+};
+
+/**
+ * On-budget, open accounts with debt tracking and positive tracked debt.
+ * These drive Debt Owed group visibility.
+ */
+export function getDebtOwedAccounts(
+  accounts: AccountEntity[] | undefined | null,
+): AccountEntity[] {
+  if (!accounts) {
+    return [];
+  }
+  return accounts.filter(
+    account =>
+      !account.closed &&
+      !account.offbudget &&
+      account.debt_tracking === 1 &&
+      (account.tracked_debt ?? 0) > 0,
+  );
+}
+
+/** Build the client-only Debt Owed group from debt-tracked accounts. */
+export function buildDebtOwedGroup(
+  accounts: AccountEntity[],
+): DebtOwedGroup | null {
+  const debtAccounts = getDebtOwedAccounts(accounts);
+  if (debtAccounts.length === 0) {
+    return null;
+  }
+
+  return {
+    id: DEBT_OWED_GROUP_ID,
+    name: t('Debt Owed'),
+    categories: debtAccounts.map(account => ({
+      id: account.id,
+      name: account.name,
+      group: DEBT_OWED_GROUP_ID,
+      tracked_debt: account.tracked_debt ?? 0,
+    })),
+  };
+}
 
 export function addToBeBudgetedGroup(groups: CategoryGroupEntity[]) {
   return [

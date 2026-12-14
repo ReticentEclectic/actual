@@ -8,6 +8,7 @@ import * as Platform from '#shared/platform';
 
 import type * as DbModule from './db';
 import type {
+  DbDebtBudget,
   DbPreference,
   DbReflectBudget,
   DbZeroBudget,
@@ -261,6 +262,20 @@ export async function loadUserBudgets(db: typeof DbModule): Promise<void> {
       for (const budgetMonth of budgetMonths) {
         const sheetName = sheetForMonth(budgetMonth.id);
         sheet.set(`${sheetName}!buffered`, budgetMonth.buffered);
+      }
+    }
+
+    // Debt Owed payment intents (parallel to category budgets)
+    const debtBudgets = await db.all<DbDebtBudget>(
+      'SELECT * FROM debt_budgets',
+    );
+    for (const debtBudget of debtBudgets) {
+      if (debtBudget.month && debtBudget.account) {
+        const sheetName = `budget${debtBudget.month}`;
+        sheet.set(
+          `${sheetName}!debt-budget-${debtBudget.account}`,
+          debtBudget.amount || 0,
+        );
       }
     }
   } finally {
