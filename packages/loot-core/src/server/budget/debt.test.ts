@@ -1,12 +1,18 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import * as db from '#server/db';
+import * as sheet from '#server/sheet';
+import * as monthUtils from '#shared/months';
 
+import { setBudget } from './actions';
+import * as budget from './base';
 import {
   clampTrackedDebt,
+  computeDebtAttribution,
   debtHistoryId,
   getDebtHistory,
   maxTrackedDebtForBalance,
+  settleDebtAccrual,
   setTrackedDebt,
   toDbMonth,
   upsertDebtHistory,
@@ -230,5 +236,294 @@ describe('debt_history snapshotting', () => {
 
     const account = await db.getAccount(accountId);
     expect(account?.tracked_debt).toBe(9000);
+  });
+});
+
+describe('computeDebtAttribution waterfill', () => {
+  it('funds non-debt spend first, then accrues unfunded card spend', () => {
+    const { byAccount, byCategory } = computeDebtAttribution(
+      [
+        {
+          categoryId: 'groceries',
+          budgeted: 10000,
+          carryIn: 0,
+          spendByAccount: {
+            checking: -6000,
+            card: -8000,
+          },
+        },
+      ],
+      ['card'],
+    );
+
+    expect(byAccount.get('card')).toBe(4000);
+    expect(byCategory.get('groceries')).toBe(4000);
+  });
+
+  it('attributes the full card spend when non-debt already exhausted capacity', () => {
+    const { byAccount, byCategory } = computeDebtAttribution(
+      [
+        {
+          categoryId: 'groceries',
+          budgeted: 10000,
+          carryIn: 0,
+          spendByAccount: {
+            checking: -15000,
+            card: -5000,
+          },
+        },
+      ],
+      ['card'],
+    );
+
+    expect(byAccount.get('card')).toBe(5000);
+    expect(byCategory.get('groceries')).toBe(5000);
+  });
+
+  it('does not accrue when card spend fits in remaining capacity', () => {
+    const { byAccount, byCategory } = computeDebtAttribution(
+      [
+        {
+          categoryId: 'groceries',
+          budgeted: 10000,
+          carryIn: 0,
+          spendByAccount: { card: -8000 },
+        },
+      ],
+      ['card'],
+    );
+
+    expect(byAccount.get('card')).toBe(0);
+    expect(byCategory.get('groceries')).toBe(0);
+  });
+
+  it('splits unfunded amounts across multiple debt-tracked accounts by id order', () => {
+    const { byAccount } = computeDebtAttribution(
+      [
+        {
+          categoryId: 'groceries',
+          budgeted: 10000,
+          carryIn: 0,
+          spendByAccount: {
+            cardA: -8000,
+            cardB: -8000,
+          },
+        },
+      ],
+      ['cardB', 'cardA'],
+    );
+
+    // Sorted id order: cardA then cardB — cardA consumes remaining capacity.
+    expect(byAccount.get('cardA')).toBe(0);
+    expect(byAccount.get('cardB')).toBe(6000);
+  });
+});
+
+describe('debt accrual engine', () => {
+  beforeEach(global.emptyDatabase());
+  afterEach(global.emptyDatabase());
+
+  async function setupEnvelopeBudget() {
+    await db.insertCategoryGroup({
+      id: 'income-group',
+      name: 'Income',
+      is_income: 1,
+    });
+    await db.insertCategory({
+      id: 'income',
+      name: 'Income',
+      cat_group: 'income-group',
+      is_income: 1,
+    });
+    await db.insertCategoryGroup({
+      id: 'expenses',
+      name: 'Expenses',
+      is_income: 0,
+    });
+    await db.insertCategory({
+      id: 'groceries',
+      name: 'Groceries',
+      cat_group: 'expenses',
+      is_income: 0,
+    });
+
+    await db.insertAccount({ id: 'checking', name: 'Checking' });
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 0,
+    });
+
+    await sheet.loadSpreadsheet(db);
+    await budget.createBudget(['2024-01', '2024-02']);
+  }
+
+  it('accrues tracked_debt from unfunded card spend without changing categories', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+
+    await db.insertTransaction({
+      id: 't-check',
+      date: '2024-01-05',
+      account: 'checking',
+      amount: -6000,
+      category: 'groceries',
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -8000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    const account = await db.getAccount('card');
+    expect(account?.tracked_debt).toBe(4000);
+
+    const cardTxn = await db.first<{ category: string }>(
+      `SELECT category FROM transactions WHERE id = ?`,
+      ['t-card'],
+    );
+    expect(cardTxn?.category).toBe('groceries');
+  });
+
+  it('excludes debt-attributed overspend from last-month-overspent', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+
+    // Force sum-amount / debt-excluded cells to refresh after direct inserts.
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    const febSheet = monthUtils.sheetForMonth('2024-02');
+    // leftover Jan = 10000 - 15000 = -5000; all of it is debt-attributed,
+    // so February must not debit To Budget via last-month-overspent.
+    expect(sheet.getCellValue(febSheet, 'last-month-overspent')).toBe(0);
+
+    const account = await db.getAccount('card');
+    expect(account?.tracked_debt).toBe(5000);
+  });
+
+  it('keeps non-debt overspend in last-month-overspent when mixed with card spend', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-check',
+      date: '2024-01-05',
+      account: 'checking',
+      amount: -15000,
+      category: 'groceries',
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -5000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    // leftover = -10000; debt-attributed = 5000; overspent to To Budget = -5000
+    const febSheet = monthUtils.sheetForMonth('2024-02');
+    expect(sheet.getCellValue(febSheet, 'last-month-overspent')).toBe(-5000);
+
+    const account = await db.getAccount('card');
+    expect(account?.tracked_debt).toBe(5000);
+  });
+
+  it('accrues tracked_debt the same way in tracking budget mode', async () => {
+    await db.insertCategoryGroup({
+      id: 'income-group',
+      name: 'Income',
+      is_income: 1,
+    });
+    await db.insertCategory({
+      id: 'income',
+      name: 'Income',
+      cat_group: 'income-group',
+      is_income: 1,
+    });
+    await db.insertCategoryGroup({
+      id: 'expenses',
+      name: 'Expenses',
+      is_income: 0,
+    });
+    await db.insertCategory({
+      id: 'groceries',
+      name: 'Groceries',
+      cat_group: 'expenses',
+      is_income: 0,
+    });
+    await db.insertAccount({
+      id: 'card',
+      name: 'Card',
+      debt_tracking: 1,
+      tracked_debt: 0,
+    });
+
+    db.runQuery(
+      `INSERT INTO preferences (id, value) VALUES ('budgetType', 'tracking')`,
+    );
+    await sheet.loadSpreadsheet(db);
+    sheet.get().meta().budgetType = 'tracking';
+    await budget.createBudget(['2024-01', '2024-02']);
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+
+    await settleDebtAccrual(['2024-01', '2024-02']);
+
+    const account = await db.getAccount('card');
+    expect(account?.tracked_debt).toBe(5000);
+
+    // Tracking has no last-month-overspent / To Budget double-count path.
+    expect(budget.getBudgetType()).toBe('tracking');
   });
 });

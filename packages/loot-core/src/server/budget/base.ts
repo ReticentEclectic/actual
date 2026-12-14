@@ -9,6 +9,7 @@ import { getChangedValues } from '#shared/util';
 import type { CategoryGroupEntity } from '#types/models';
 
 import * as budgetActions from './actions';
+import { settleDebtAccrual, settleDebtAccrualForChanges } from './debt';
 import * as envelopeBudget from './envelope';
 import * as trackingBudget from './tracking';
 
@@ -217,6 +218,21 @@ function handleAccountChange(months, oldValue, newValue) {
       });
     });
   }
+
+  // Debt-tracking changes which overspend is excluded from To Budget.
+  if (
+    getBudgetType() === 'envelope' &&
+    (!oldValue || oldValue.debt_tracking !== newValue.debt_tracking)
+  ) {
+    months.forEach(month => {
+      const nextSheet = monthUtils.sheetForMonth(
+        monthUtils.addMonths(month, 1),
+      );
+      if (sheet.get().hasCell(resolveName(nextSheet, 'last-month-overspent'))) {
+        sheet.get().recompute(resolveName(nextSheet, 'last-month-overspent'));
+      }
+    });
+  }
 }
 
 function handleTransactionChange(transaction, changedFields) {
@@ -284,6 +300,8 @@ export function triggerBudgetChanges(oldValues, newValues) {
   // belong in the sheet. Go by the stored pref, which decides the table the
   // budget actions save to.
   const budgetTable = budgetActions.getBudgetTable();
+  const accrualMonths = new Set<string>();
+  let shouldSettleDebt = false;
   sheet.startTransaction();
 
   try {
@@ -298,6 +316,11 @@ export function triggerBudgetChanges(oldValues, newValues) {
         } else if (table === 'zero_budgets' || table === 'reflect_budgets') {
           if (table === budgetTable) {
             handleBudgetChange(newValue);
+            if (newValue.month != null) {
+              const month = String(newValue.month);
+              accrualMonths.add(`${month.slice(0, 4)}-${month.slice(4)}`);
+              shouldSettleDebt = true;
+            }
           }
         } else if (table === 'transactions') {
           const changed = new Set(
@@ -306,10 +329,23 @@ export function triggerBudgetChanges(oldValues, newValues) {
 
           if (oldValue) {
             handleTransactionChange(oldValue, changed);
+            if (oldValue.date) {
+              accrualMonths.add(
+                monthUtils.monthFromDate(db.fromDateRepr(oldValue.date)),
+              );
+              shouldSettleDebt = true;
+            }
           }
           handleTransactionChange(newValue, changed);
+          if (newValue.date) {
+            accrualMonths.add(
+              monthUtils.monthFromDate(db.fromDateRepr(newValue.date)),
+            );
+            shouldSettleDebt = true;
+          }
         } else if (table === 'category_mapping') {
           handleCategoryMappingChange(createdMonths, oldValue, newValue);
+          shouldSettleDebt = true;
         } else if (table === 'categories') {
           if (budgetType === 'envelope') {
             envelopeBudget.handleCategoryChange(
@@ -340,11 +376,26 @@ export function triggerBudgetChanges(oldValues, newValues) {
           }
         } else if (table === 'accounts') {
           handleAccountChange(createdMonths, oldValue, newValue);
+          if (
+            !oldValue ||
+            oldValue.debt_tracking !== newValue.debt_tracking ||
+            oldValue.offbudget !== newValue.offbudget
+          ) {
+            shouldSettleDebt = true;
+          }
         }
       });
     });
   } finally {
     sheet.endTransaction();
+  }
+
+  if (shouldSettleDebt) {
+    const months =
+      accrualMonths.size > 0
+        ? [...accrualMonths]
+        : [...(createdMonths as Set<string>)];
+    void settleDebtAccrualForChanges(months);
   }
 }
 
@@ -463,6 +514,9 @@ export async function createBudget(months) {
   // do anything (as values are cached) but on first run this need to
   // show the loading screen while it initially sets up.
   await sheet.waitOnSpreadsheet();
+
+  // Settle tracked_debt once budget / leftover carry-in cells exist.
+  await settleDebtAccrual(months);
 }
 
 export async function createAllBudgets() {

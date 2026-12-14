@@ -1,6 +1,6 @@
 /**
- * Clamp helpers and monthly `debt_history` snapshotting for the
- * first-class `tracked_debt` primitive.
+ * Clamp helpers, monthly `debt_history` snapshotting, and accrual for
+ * the first-class `tracked_debt` primitive.
  *
  * Invariant: tracked debt is never negative and never exceeds the
  * account's owed balance (`max(0, -balance)`). Writers must apply this
@@ -8,12 +8,24 @@
  *
  * History: on any `tracked_debt` mutation, upsert a synced
  * `debt_history` row for that month (id = `{YYYYMM}-{accountId}`).
+ *
+ * Accrual: unfunded expense spend on debt-tracked on-budget accounts
+ * increases `tracked_debt` without changing transaction categories.
+ * Non-debt-account spend consumes category capacity first (waterfill);
+ * the remainder attributable to debt-tracked accounts accrues. That
+ * portion is excluded from envelope `last-month-overspent` so Available
+ * is not double-hit.
  */
 
 import * as db from '#server/db';
+import * as sheet from '#server/sheet';
 import { batchMessages } from '#server/sync';
 import * as monthUtils from '#shared/months';
 import type { AccountEntity } from '#types/models';
+
+function getBudgetTypeFromSheet(): string {
+  return sheet.get().meta().budgetType || 'envelope';
+}
 
 /**
  * Maximum tracked debt allowed for an account balance (integer cents).
@@ -137,4 +149,371 @@ export async function setTrackedDebt({
   });
 
   return trackedDebt;
+}
+
+export type CategorySpendByAccount = {
+  categoryId: string;
+  /** Budgeted amount for the month (integer cents). */
+  budgeted: number;
+  /** Carry-in from the previous month (envelope leftover-pos / carryover leftover). */
+  carryIn: number;
+  /**
+   * Net categorized spend per on-budget account for this category/month.
+   * Expense amounts are negative (same sign as transactions).
+   */
+  spendByAccount: Map<string, number> | Record<string, number>;
+};
+
+export type DebtAttribution = {
+  /** Unfunded spend accrued to each debt-tracked account (positive cents). */
+  byAccount: Map<string, number>;
+  /** Debt-attributed overspend per category (positive cents). */
+  byCategory: Map<string, number>;
+};
+
+function spendMap(
+  spendByAccount: CategorySpendByAccount['spendByAccount'],
+): Map<string, number> {
+  return spendByAccount instanceof Map
+    ? spendByAccount
+    : new Map(Object.entries(spendByAccount));
+}
+
+/**
+ * Waterfill: non-debt-account spend consumes category capacity first,
+ * then debt-tracked accounts (stable account-id order). Returns unfunded
+ * amounts attributable to debt-tracked accounts — these accrue to
+ * `tracked_debt` and are excluded from envelope `last-month-overspend`.
+ */
+export function computeDebtAttribution(
+  categories: CategorySpendByAccount[],
+  debtTrackedAccountIds: Iterable<string>,
+): DebtAttribution {
+  const debtIds = [...new Set(debtTrackedAccountIds)].sort();
+  const debtSet = new Set(debtIds);
+  const byAccount = new Map<string, number>(debtIds.map(id => [id, 0]));
+  const byCategory = new Map<string, number>();
+
+  for (const category of categories) {
+    const spends = spendMap(category.spendByAccount);
+    let remaining = category.budgeted + category.carryIn;
+
+    const nonDebtAccountIds = [...spends.keys()]
+      .filter(id => !debtSet.has(id))
+      .sort();
+
+    for (const accountId of nonDebtAccountIds) {
+      remaining += spends.get(accountId) || 0;
+    }
+
+    let categoryUnfunded = 0;
+    for (const accountId of debtIds) {
+      const spend = spends.get(accountId) || 0;
+      // Only expense (negative) spend can create unfunded debt.
+      if (spend >= 0) {
+        remaining += spend;
+        continue;
+      }
+
+      let unfunded = 0;
+      if (remaining >= 0) {
+        const after = remaining + spend;
+        if (after < 0) {
+          unfunded = -after;
+        }
+        remaining = after;
+      } else {
+        unfunded = -spend;
+        remaining += spend;
+      }
+
+      if (unfunded > 0) {
+        byAccount.set(accountId, (byAccount.get(accountId) || 0) + unfunded);
+        categoryUnfunded += unfunded;
+      }
+    }
+
+    byCategory.set(category.categoryId, categoryUnfunded);
+  }
+
+  return { byAccount, byCategory };
+}
+
+function getAccountBalanceSync(accountId: string): number {
+  const result = db.firstSync<{ balance: number | null }>(
+    `SELECT sum(amount) as balance FROM transactions
+     WHERE acct = ? AND isParent = 0 AND tombstone = 0`,
+    [accountId],
+  );
+  return result?.balance ?? 0;
+}
+
+/**
+ * On-budget categorized spend totals for a month, grouped by
+ * category + account (same filters as `sum-amount` cells).
+ */
+export function getCategoryAccountSpendForMonth(
+  month: string,
+): Map<string, Map<string, number>> {
+  const { start, end } = monthUtils.bounds(month);
+  const rows = db.runQuery<{
+    category: string;
+    account: string;
+    amount: number;
+  }>(
+    `SELECT t.category AS category,
+            t.account AS account,
+            SUM(t.amount) AS amount
+       FROM v_transactions_internal_alive t
+       LEFT JOIN accounts a ON a.id = t.account
+      WHERE t.date >= ${start} AND t.date <= ${end}
+        AND t.category IS NOT NULL
+        AND a.offbudget = 0
+      GROUP BY t.category, t.account`,
+    [],
+    true,
+  );
+
+  const byCategory = new Map<string, Map<string, number>>();
+  for (const row of rows) {
+    let byAccount = byCategory.get(row.category);
+    if (!byAccount) {
+      byAccount = new Map();
+      byCategory.set(row.category, byAccount);
+    }
+    byAccount.set(row.account, row.amount || 0);
+  }
+  return byCategory;
+}
+
+function getDebtTrackedAccountIds(): string[] {
+  const rows = db.runQuery<{ id: string }>(
+    `SELECT id FROM accounts
+      WHERE tombstone = 0 AND offbudget = 0 AND debt_tracking = 1`,
+    [],
+    true,
+  );
+  return rows.map(row => row.id).sort();
+}
+
+function readCarryIn(
+  categoryId: string,
+  prevSheetName: string,
+  budgetType: string,
+): number {
+  const prevCarryover = sheet
+    .get()
+    .getCellValue(prevSheetName, `carryover-${categoryId}`);
+  const prevLeftover =
+    sheet.get().getCellValue(prevSheetName, `leftover-${categoryId}`) ?? 0;
+
+  if (budgetType === 'envelope') {
+    if (prevCarryover) {
+      return Number(prevLeftover) || 0;
+    }
+    const prevLeftoverPos =
+      sheet.get().getCellValue(prevSheetName, `leftover-pos-${categoryId}`) ??
+      0;
+    return Number(prevLeftoverPos) || 0;
+  }
+
+  return prevCarryover ? Number(prevLeftover) || 0 : 0;
+}
+
+/**
+ * Debt-attributed overspend for one expense category in a month
+ * (positive cents). Used by the envelope `debt-excluded-overspend-*` cell.
+ */
+export function computeCategoryDebtExcludedOverspend(
+  categoryId: string,
+  month: string,
+  budgeted: number,
+  carryIn: number,
+): number {
+  const debtIds = getDebtTrackedAccountIds();
+  if (debtIds.length === 0) {
+    return 0;
+  }
+
+  const spendByCategory = getCategoryAccountSpendForMonth(month);
+  const spendByAccount = spendByCategory.get(categoryId) || new Map();
+  const { byCategory } = computeDebtAttribution(
+    [{ categoryId, budgeted, carryIn, spendByAccount }],
+    debtIds,
+  );
+  return byCategory.get(categoryId) || 0;
+}
+
+function sumDebtPaymentsForMonth(accountId: string, month: string): number {
+  const { start, end } = monthUtils.bounds(month);
+  const row = db.firstSync<{ amount: number | null }>(
+    `SELECT SUM(amount) AS amount
+       FROM v_transactions_internal_alive t
+      WHERE t.account = ?
+        AND t.is_debt_payment = 1
+        AND t.amount > 0
+        AND t.date >= ${start} AND t.date <= ${end}`,
+    [accountId],
+  );
+  return row?.amount ?? 0;
+}
+
+function monthsForDebtAccrual(hintMonths?: Iterable<string>): string[] {
+  const meta = sheet.get().meta();
+  const created: string[] = meta.createdMonths ? [...meta.createdMonths] : [];
+  const hints = hintMonths ? [...hintMonths] : [];
+  const months = new Set<string>([...created, ...hints]);
+
+  if (months.size === 0) {
+    months.add(monthUtils.currentMonth());
+  }
+
+  return [...months].sort();
+}
+
+/** Serialize settles so overlapping triggers cannot apply a stale write. */
+let settleQueue: Promise<void> = Promise.resolve();
+
+/**
+ * Recompute `tracked_debt` for debt-tracked accounts from month accruals
+ * minus debt-payment inflows. Idempotent with the payment transfer hooks:
+ * both paths converge on the same clamped value.
+ */
+export async function settleDebtAccrual(
+  hintMonths?: Iterable<string>,
+): Promise<void> {
+  const run = settleQueue.then(() => settleDebtAccrualNow(hintMonths));
+  // Keep the queue alive even if a settle fails.
+  settleQueue = run.catch(() => {});
+  await run;
+}
+
+async function settleDebtAccrualNow(
+  hintMonths?: Iterable<string>,
+): Promise<void> {
+  const debtIds = getDebtTrackedAccountIds();
+  if (debtIds.length === 0) {
+    return;
+  }
+
+  const months = monthsForDebtAccrual(hintMonths);
+  const budgetType = getBudgetTypeFromSheet();
+  const debtSet = new Set(debtIds);
+
+  // Accrual totals per account across the settled month range.
+  const accruedByAccount = new Map<string, number>(debtIds.map(id => [id, 0]));
+  const paymentsByAccount = new Map<string, number>(debtIds.map(id => [id, 0]));
+  const runningByMonth = new Map<string, Map<string, number>>();
+
+  for (const month of months) {
+    const sheetName = monthUtils.sheetForMonth(month);
+    const prevSheetName = monthUtils.sheetForMonth(monthUtils.prevMonth(month));
+    const spendByCategory = getCategoryAccountSpendForMonth(month);
+
+    const expenseCategories = db.runQuery<{ id: string }>(
+      `SELECT id FROM categories WHERE tombstone = 0 AND is_income = 0`,
+      [],
+      true,
+    );
+
+    const budgetTable =
+      budgetType === 'tracking' ? 'reflect_budgets' : 'zero_budgets';
+
+    const inputs: CategorySpendByAccount[] = expenseCategories.map(cat => {
+      // Prefer the persisted budget row so accrual matches setBudget even
+      // when sheet static cells have not been refreshed yet.
+      const row = db.firstSync<{ amount: number | null }>(
+        `SELECT amount FROM ${budgetTable} WHERE month = ? AND category = ?`,
+        [toDbMonth(month), cat.id],
+      );
+      const budgeted =
+        row?.amount ??
+        Number(sheet.get().getCellValueLoose(sheetName, `budget-${cat.id}`)) ??
+        0;
+      const carryIn = readCarryIn(cat.id, prevSheetName, budgetType);
+      return {
+        categoryId: cat.id,
+        budgeted: budgeted || 0,
+        carryIn,
+        spendByAccount: spendByCategory.get(cat.id) || new Map(),
+      };
+    });
+
+    const { byAccount } = computeDebtAttribution(inputs, debtSet);
+    const monthIndex = months.indexOf(month);
+    const priorMonth = monthIndex > 0 ? months[monthIndex - 1] : null;
+    const runningThisMonth = new Map<string, number>();
+
+    for (const accountId of debtIds) {
+      const monthAccrual = byAccount.get(accountId) || 0;
+      const monthPayments = sumDebtPaymentsForMonth(accountId, month);
+      accruedByAccount.set(
+        accountId,
+        (accruedByAccount.get(accountId) || 0) + monthAccrual,
+      );
+      paymentsByAccount.set(
+        accountId,
+        (paymentsByAccount.get(accountId) || 0) + monthPayments,
+      );
+
+      const baseline = priorMonth
+        ? runningByMonth.get(priorMonth)?.get(accountId) || 0
+        : 0;
+      runningThisMonth.set(
+        accountId,
+        Math.max(0, baseline + monthAccrual - monthPayments),
+      );
+    }
+
+    runningByMonth.set(month, runningThisMonth);
+  }
+
+  const latestMonth = months[months.length - 1]!;
+
+  await batchMessages(async () => {
+    for (const month of months) {
+      const running = runningByMonth.get(month);
+      if (!running) {
+        continue;
+      }
+      for (const accountId of debtIds) {
+        await upsertDebtHistory({
+          accountId,
+          month,
+          amount: running.get(accountId) || 0,
+        });
+      }
+    }
+
+    for (const accountId of debtIds) {
+      const proposed =
+        (accruedByAccount.get(accountId) || 0) -
+        (paymentsByAccount.get(accountId) || 0);
+      const balance = getAccountBalanceSync(accountId);
+      // Persist live tracked_debt (and refresh latest-month history via clamp).
+      const trackedDebt = clampTrackedDebt(proposed, balance);
+      await db.updateAccount({
+        id: accountId,
+        tracked_debt: trackedDebt,
+      });
+      await upsertDebtHistory({
+        accountId,
+        month: latestMonth,
+        amount: trackedDebt,
+      });
+    }
+  });
+}
+
+/**
+ * After budget sheet invalidation, settle debt accrual for months touched
+ * by the change. Safe to call when no debt-tracked accounts exist.
+ */
+export async function settleDebtAccrualForChanges(
+  months: string[],
+): Promise<void> {
+  if (getDebtTrackedAccountIds().length === 0) {
+    return;
+  }
+  await settleDebtAccrual(months);
 }
