@@ -563,7 +563,16 @@ async function _applyMessages(messages: Message[], isReceived = false) {
   undo.appendMessages(messages, oldData);
 
   if (budgetTypeToSet !== undefined) {
-    void setBudgetType(budgetTypeToSet);
+    // Must await: setBudgetType rebuilds the spreadsheet (open transactions +
+    // waitOnSpreadsheet + debt settle). Fire-and-forget raced with the sheet
+    // work below and with callers of waitOnSpreadsheet after applyMessages
+    // returns ("onFinish called while inside a spreadsheet transaction").
+    await setBudgetType(budgetTypeToSet);
+    // setBudgetType closes its own cache barrier; re-open so the remaining
+    // sheet mutations stay covered by applyMessages' outer barrier.
+    if (sheet.get()) {
+      sheet.get().startCacheBarrier();
+    }
   }
 
   if (checkSyncingMode('enabled')) {
