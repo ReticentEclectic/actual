@@ -8,6 +8,7 @@ import { setBudget, setCategoryCarryover } from './actions';
 import * as budget from './base';
 import {
   applyDebtBudgetRefundRelease,
+  applyDebtFundedRefundRelease,
   clampTrackedDebt,
   computeDebtAttribution,
   debtBudgetId,
@@ -26,9 +27,11 @@ import {
   getSuggestedPlannedAssign,
   laterCycleRefundAgainstPrior,
   maxTrackedDebtForBalance,
+  releaseFundedFromLaterCycleRefund,
   seedDebtFromOpeningBalance,
   seedTrackedDebt,
   setDebtBudget,
+  setDebtFundedAmount,
   setDebtMinimumPayment,
   setDebtPaydownPlan,
   settleDebtAccrual,
@@ -1225,9 +1228,61 @@ describe('refund settlement', () => {
     // Net card spend -10000 against 10000 budget → no unfunded debt.
     const account = await db.getAccount('card');
     expect(account?.tracked_debt).toBe(0);
+    // Funded stays at the funded slice of net spend (10000).
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      10000,
+    );
   });
 
-  it('later-cycle refund drops tracked_debt and releases Debt Owed budget', async () => {
+  it('same-cycle refund shrinks Funded payment Available', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -8000,
+      category: 'groceries',
+    });
+
+    const janSheet = monthUtils.sheetForMonth('2024-01');
+    sheet.get().recompute(`${janSheet}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01']);
+    await sheet.waitOnSpreadsheet();
+
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      8000,
+    );
+    expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
+      8000,
+    );
+
+    await db.insertTransaction({
+      id: 't-refund',
+      date: '2024-01-18',
+      account: 'card',
+      amount: 3000,
+      category: 'groceries',
+    });
+    sheet.get().recompute(`${janSheet}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(0);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      5000,
+    );
+    expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
+      5000,
+    );
+  });
+
+  it('later-cycle refund drops unfunded debt and releases Planned to To Budget', async () => {
     await setupEnvelopeBudget();
 
     await setBudget({
@@ -1250,6 +1305,9 @@ describe('refund settlement', () => {
     await sheet.waitOnSpreadsheet();
 
     expect((await db.getAccount('card'))?.tracked_debt).toBe(5000);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      10000,
+    );
 
     await setDebtBudget({
       account: 'card',
@@ -1279,6 +1337,10 @@ describe('refund settlement', () => {
 
     expect((await db.getAccount('card'))?.tracked_debt).toBe(2000);
     expect(getDebtBudget({ account: 'card', month: '2024-02' })).toBe(2000);
+    // Refund only covered unfunded — Jan Funded unchanged.
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      10000,
+    );
 
     const releaseRow = await db.first<{ refund_release: number }>(
       `SELECT refund_release FROM debt_budgets WHERE id = ?`,
@@ -1286,7 +1348,7 @@ describe('refund settlement', () => {
     );
     expect(releaseRow?.refund_release).toBe(3000);
 
-    // Released Debt Owed dollars return to To Budget.
+    // Released Planned dollars return to To Budget.
     expect(sheet.getCellValue(febSheet, 'debt-budget-card')).toBe(2000);
     expect(numberOrZero(sheet.getCellValue(febSheet, 'to-budget'))).toBe(
       toBudgetBefore + 3000,
@@ -1296,6 +1358,113 @@ describe('refund settlement', () => {
     await settleDebtAccrual(['2024-01', '2024-02']);
     expect(getDebtBudget({ account: 'card', month: '2024-02' })).toBe(2000);
     expect((await db.getAccount('card'))?.tracked_debt).toBe(2000);
+  });
+
+  it('later-cycle refund excess frees prior Funded without To Budget credit', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -8000,
+      category: 'groceries',
+    });
+
+    const janSheet = monthUtils.sheetForMonth('2024-01');
+    sheet.get().recompute(`${janSheet}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(0);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      8000,
+    );
+
+    const febSheet = monthUtils.sheetForMonth('2024-02');
+    const toBudgetBefore = numberOrZero(
+      sheet.getCellValue(febSheet, 'to-budget'),
+    );
+
+    await db.insertTransaction({
+      id: 't-refund',
+      date: '2024-02-10',
+      account: 'card',
+      amount: 5000,
+      category: 'groceries',
+    });
+    sheet.get().recompute(`${febSheet}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(0);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      3000,
+    );
+    expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
+      3000,
+    );
+    // Funded was never in total-budgeted — no second To Budget credit.
+    expect(numberOrZero(sheet.getCellValue(febSheet, 'to-budget'))).toBe(
+      toBudgetBefore,
+    );
+
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      3000,
+    );
+  });
+
+  it('later-cycle refund covering unfunded then excess frees Funded', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-06',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(5000);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      10000,
+    );
+
+    await db.insertTransaction({
+      id: 't-refund',
+      date: '2024-02-10',
+      account: 'card',
+      amount: 8000,
+      category: 'groceries',
+    });
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-02')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    // 5000 against unfunded, 3000 excess against Jan Funded.
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(0);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      7000,
+    );
   });
 
   it('applyDebtBudgetRefundRelease caps to budgeted amount and restores on zero', async () => {
@@ -1323,6 +1492,44 @@ describe('refund settlement', () => {
       }),
     ).toEqual({ released: 0, amount: 4000 });
     expect(getDebtBudget({ account: 'card', month: '2024-03' })).toBe(4000);
+  });
+
+  it('applyDebtFundedRefundRelease only frees leftover Funded after payments', async () => {
+    await db.insertAccount({ id: 'card', name: 'Card', debt_tracking: 1 });
+    await setDebtFundedAmount({
+      account: 'card',
+      month: '2024-03',
+      fundedAmount: 6000,
+    });
+    await db.insertPayee({
+      id: 'transfer-card',
+      name: '',
+      transfer_acct: 'card',
+    });
+    await db.insertTransaction({
+      id: 'pay1',
+      date: '2024-03-15',
+      amount: 2000,
+      account: 'card',
+      payee: 'transfer-card',
+      is_debt_payment: 1,
+    });
+
+    expect(
+      await applyDebtFundedRefundRelease({
+        accountId: 'card',
+        month: '2024-03',
+        refundExcess: 5000,
+      }),
+    ).toEqual({ released: 4000, fundedAmount: 2000 });
+
+    expect(
+      await releaseFundedFromLaterCycleRefund({
+        accountId: 'card',
+        priorMonths: ['2024-03'],
+        refundExcess: 1000,
+      }),
+    ).toBe(0);
   });
 });
 
@@ -1521,7 +1728,7 @@ describe('payment Available Funded / Planned ledger', () => {
       amount: -7000,
       category: 'groceries',
     });
-    // Budget-screen Planned assign (legacy Debt Owed / future Planned UI).
+    // Budget-screen Planned assign (Card payments UI).
     await setDebtBudget({
       account: 'card',
       month: '2024-01',
@@ -1567,7 +1774,7 @@ describe('payment Available Funded / Planned ledger', () => {
       fundedRemaining: 0,
       plannedRemaining: 3000,
     });
-    // Debt Owed Balance = Planned remaining; payment Available = full ledger.
+    // Planned leftover after Funded-first draw; payment Available = full ledger.
     expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(3000);
     expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
       3000,
