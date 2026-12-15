@@ -4,7 +4,37 @@ When you have an outstanding negative balance that you are unable to pay in full
 
 If you already carry a balance, Actual can track that debt for you without moving purchases out of their real spending categories. That keeps category reports accurate while you pay the card down.
 
-Always fund your actual expense categories before you assign money to debt payments. That keeps the payoff plan sustainable.
+Always fund your actual expense categories before you assign money toward card payments. That keeps the payoff plan sustainable.
+
+## How Debt Tracking Works
+
+Debt tracking is an account setting for on-budget credit cards. Spend stays in the categories you chose. Actual tracks payment intent and unfunded balances separately.
+
+### Payment Available
+
+Each debt-tracked card has a **Payment Available** ledger on the account (not a spending category):
+
+- **Funded** — When you spend from a category that had Available dollars, those dollars move into Payment Available for that card. **To Budget** does not change (the money already left To Budget when you funded the category).
+- **Planned** — Extra principal or paydown you assign from **To Budget** on the budget screen under **Card payments**.
+
+Paying the card spends Payment Available **Funded first**, then Planned.
+
+### Unfunded Debt
+
+When card spend is not covered by category Available, Actual increases **Unfunded debt** on the account. That unfunded slice does **not** reduce next month's To Budget a second time.
+
+### Category Rollover
+
+**Rollover** on a category is optional. When Rollover is on, category overspend carries into the next month on that category so you can “pay yourself back” there. Debt tracking does **not** strip that carry-in. Unfunded card spend still becomes Unfunded debt on the account and still does not hit next month's To Budget twice.
+
+### Where You Budget and Pay
+
+| Surface     | What you do there                                                                 |
+| ----------- | --------------------------------------------------------------------------------- |
+| **Budget**  | Assign **Planned** dollars under **Card payments** (from To Budget).              |
+| **Account** | See Unfunded debt, Payment Available (Funded vs Planned), pay CTAs, paydown plan. |
+
+The account is for balances, plan configuration, and pay actions — not for budgeting money.
 
 ## Enable Debt Tracking
 
@@ -13,27 +43,29 @@ Debt tracking lives on the credit card account itself.
 1. Open the credit card account.
 2. Open the account menu (three-dot menu) and choose **Enable debt tracking**.
 3. Follow the wizard:
-   - **Rebuild from history** when you have been categorizing purchases normally and want Actual to estimate past unfunded card spend.
+   - **Replay history (recommended)** when you have been categorizing purchases normally and want Actual to estimate past unfunded card spend.
    - **Seed from a debt category** when you already used a manual debt category (see [Migrating From Manual Debt Categories](#migrating-from-manual-debt-categories)).
-   - **Set a starting amount** when you need to enter the current owed balance yourself (for example, after an opening balance that history cannot explain).
+   - **Enter starting debt manually** when you need to enter the current owed balance yourself (for example, after an opening balance that history cannot explain).
 
-Once tracking is on, the account shows **Unfunded debt**, **Payment Available** (Funded vs Planned), an optional **Minimum payment**, **pay CTAs**, an optional **Paydown plan**, **Extra paid this cycle**, and a short **Recent debt history** list.
+Once tracking is on, the account shows **Unfunded debt**, **Payment Available** (Funded vs Planned), an optional **Minimum payment**, **pay CTAs**, an optional **Paydown plan**, **Extra paid this cycle**, and a short **Recent debt history** list. The budget shows a **Card payments** group for Planned assigns whenever a debt-tracked card is open.
 
-:::note
+## Assign Planned Payments on the Budget
 
-**Rollover** is optional. When Rollover is on for a category, overspend carries into that category next month so you can “pay yourself back” there. Unfunded spend on a debt-tracked card still becomes **unfunded debt** on the account and does **not** reduce next month's To Budget a second time.
+Funded card spend already fills **Payment Available (Funded)** on the account. For **unfunded debt** and extra principal:
 
-:::
+1. Open the **Budget** screen.
+2. Find the **Card payments** group (one row per debt-tracked card).
+3. Assign **Planned** dollars from To Budget into the card row.
 
-## Paying Down Unfunded Debt
+Those Planned dollars become part of Payment Available on the account. They consume To Budget by design — you are choosing new funding for paydown.
 
-Funded card spend already moves into **Payment Available** on the account (To Budget stays the same). For **unfunded debt** and extra principal:
+## Account Paydown
 
-1. Check **Unfunded debt** and **Payment Available** on the credit card account. Optionally set a **Paydown plan** (monthly extra / target month) on the account — that is configuration only.
-2. Assign **Planned** payment dollars on the **budget** screen under **Card payments** (from To Budget). That is where budgeting money belongs.
-3. Use **Pay Available** / **Pay minimum** / **Pay…** on the account to create a debt-payment transfer. Paying spends Payment Available (Funded first, then Planned).
+On the credit card account:
 
-The account is for balances, plan config, and pay actions — not for budgeting money.
+1. Review **Unfunded debt** and **Payment Available** (Funded vs Planned remaining).
+2. Optionally set a **Minimum payment** and a **Paydown plan** (monthly extra / target month). The plan is configuration only — assign Planned dollars on the budget to fulfill it.
+3. Use **Pay Available**, **Pay minimum**, or **Pay…** to create a **debt-payment** transfer from a funding account.
 
 ## Categorize New Purchases Normally
 
@@ -61,7 +93,7 @@ A debt payment spends **Payment Available** (Funded first) and reduces **Unfunde
 ## Track Progress Over Time
 
 - On the account page, use **Recent debt history** for month-by-month snapshots of that card.
-- On the Reports dashboard, add a **Debt history** widget to see total tracked debt across debt-tracking accounts over time.
+- On the Reports dashboard, add a **Debt history** widget to see total **Unfunded debt** across debt-tracking accounts over time.
 
 Category reports (custom reports, spending analysis, and similar) continue to group by the categories on your transactions. Debt tracking does not move spend into a debt category.
 
@@ -71,9 +103,9 @@ If you already followed the older "Credit Card Debt" category workaround:
 
 1. Enable debt tracking on the card and choose **Seed from a debt category**.
 2. Pick the category that held the outstanding debt balance.
-3. Actual sets tracked debt from that category's current balance. Historical transaction categories are left alone.
-4. Stop budgeting into the old debt category. Hide or delete it once you are comfortable with account **Unfunded debt** / **Payment Available**.
-5. Rollover on categories remains optional (keep overspend in-category if you want).
+3. Actual sets Unfunded debt from that category's current balance. Historical transaction categories are left alone.
+4. Stop budgeting into the old debt category. Hide or delete it once you are comfortable with account **Unfunded debt** / **Payment Available** and budget **Card payments**.
+5. Rollover on categories remains optional when you want overspend to stay in-category next month.
 
 ## Manual Debt Categories (Legacy Workaround)
 

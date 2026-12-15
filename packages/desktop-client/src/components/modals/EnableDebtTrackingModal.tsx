@@ -170,15 +170,16 @@ export function EnableDebtTrackingModal({
         <Trans>
           Enable debt tracking for{' '}
           <strong>{{ accountName } as TransObjectLiteral}</strong>. Spend stays
-          on its categories; unfunded card spend becomes unfunded debt instead
-          of lasting Available overspend.
+          on its categories. Funded card spend fills Payment Available on the
+          account; unfunded spend becomes Unfunded debt (and does not hit next
+          month's To Budget twice).
         </Trans>
       </Paragraph>
       <Paragraph style={{ margin: 0, color: theme.pageTextLight }}>
         <Trans>
-          Optional: turn on Rollover for a category to keep overspend in that
-          category next month. Unfunded card spend still becomes unfunded debt
-          and does not hit next month's To Budget.
+          Assign Planned / extra principal under Card payments on the budget.
+          Pay from the account (Pay Available). Optional: turn on Rollover for a
+          category to keep overspend in that category next month.
         </Trans>
       </Paragraph>
       <View style={{ gap: spacing.sm }}>
@@ -343,6 +344,12 @@ export function EnableDebtTrackingModal({
   const resultBody = (close: () => void) => (
     <View style={{ gap: spacing.md }}>
       <Paragraph style={{ margin: 0 }}>{resultSummary}</Paragraph>
+      <Paragraph style={{ margin: 0, color: theme.pageTextLight }}>
+        <Trans>
+          Next: assign Planned dollars under Card payments on the budget if you
+          need extra principal, then use Pay Available on this account.
+        </Trans>
+      </Paragraph>
       <Button variant="primary" onPress={close}>
         <Trans>Done</Trans>
       </Button>
@@ -366,7 +373,9 @@ export function EnableDebtTrackingModal({
                   }}
                 >
                   <Trans>
-                    Track unfunded card spend as debt without recategorizing.
+                    Track Payment Available and Unfunded debt without
+                    recategorizing spend. Assign Planned on the budget; pay from
+                    the account.
                   </Trans>
                 </Text>
                 <MobileSheetRow

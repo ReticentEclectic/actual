@@ -193,14 +193,14 @@ Once you have the JSON file, proceed to [Import the JSON File](#import-the-json-
 
 #### Credit Cards
 
-If you import credit cards with previous debt, enable **debt tracking** on each card instead of moving purchases into a debt category. That keeps category reports accurate while Actual tracks the owed balance separately.
+If you import credit cards with previous debt, enable **debt tracking** on each card instead of moving purchases into a debt category. That keeps category reports accurate while Actual tracks **Unfunded debt** and **Payment Available** separately.
 
 1. Open the credit card account and choose **Enable debt tracking** from the account menu.
-2. Use **Rebuild from history** when purchases stayed in real categories, or **Seed from a debt category** / **Set a starting amount** when you need to enter the current owed balance yourself.
+2. Use **Replay history** when purchases stayed in real categories, or **Seed from a debt category** / **Enter starting debt manually** when you need to enter the current owed balance yourself.
 3. Assign Planned payment dollars under **Card payments** on the budget, and pay the card from the account (**Pay Available** / debt-payment transfer). See [Carrying Debt](../budgeting/credit-cards/carrying-debt.md).
 4. If your budget isn't zeroing out yet for other reasons, follow the instructions below in _Hold For Next Month_.
 
-A full description of debt tracking — including how to migrate from a manual debt category — is in [Carrying Debt](../budgeting/credit-cards/carrying-debt.md).
+A full description of debt tracking — including Payment Available, category Rollover, and migrating from a manual debt category — is in [Carrying Debt](../budgeting/credit-cards/carrying-debt.md).
 
 ### Fix Money Leftover in To Budget
 
