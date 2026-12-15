@@ -92,7 +92,7 @@ export function EnableDebtTrackingModal({
 
       setPendingUnexplained(false);
       setResultSummary(
-        t('Debt tracking enabled. Tracked debt is {{tracked}}.', {
+        t('Debt tracking enabled. Unfunded debt is {{tracked}}.', {
           tracked: integerToCurrency(result.trackedDebt),
         }),
       );
@@ -122,7 +122,7 @@ export function EnableDebtTrackingModal({
       setPendingUnexplained(false);
       setResultSummary(
         t(
-          'Debt tracking enabled from {{category}}. Tracked debt is {{tracked}}. You can hide the old debt category when you are ready.',
+          'Debt tracking enabled from {{category}}. Unfunded debt is {{tracked}}. You can hide the old debt category when you are ready.',
           {
             category: category?.name ?? categoryId,
             tracked: integerToCurrency(result.trackedDebt),
@@ -150,14 +150,14 @@ export function EnableDebtTrackingModal({
       await invalidateAccounts();
       setPendingUnexplained(false);
       setResultSummary(
-        t('Debt tracking enabled. Tracked debt is {{tracked}}.', {
+        t('Debt tracking enabled. Unfunded debt is {{tracked}}.', {
           tracked: integerToCurrency(result.trackedDebt),
         }),
       );
       setStep('result');
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : t('Could not seed tracked debt.'),
+        e instanceof Error ? e.message : t('Could not seed unfunded debt.'),
       );
     } finally {
       setBusy(false);
@@ -170,8 +170,8 @@ export function EnableDebtTrackingModal({
         <Trans>
           Enable debt tracking for{' '}
           <strong>{{ accountName } as TransObjectLiteral}</strong>. Spend stays
-          on its categories; unfunded card spend becomes tracked debt instead of
-          lasting Available overspend.
+          on its categories; unfunded card spend becomes unfunded debt instead
+          of lasting Available overspend.
         </Trans>
       </Paragraph>
       <Paragraph style={{ margin: 0, color: theme.pageTextLight }}>
@@ -214,7 +214,7 @@ export function EnableDebtTrackingModal({
       <Paragraph style={{ margin: 0 }}>
         <Trans>
           Actual will walk this account's history, treat inbound transfers as
-          debt payments, and set tracked debt from unfunded spend. Mixed
+          debt payments, and set unfunded debt from unfunded spend. Mixed
           checking + card spend in one category is best-effort.
         </Trans>
       </Paragraph>
@@ -245,7 +245,7 @@ export function EnableDebtTrackingModal({
       <Paragraph style={{ margin: 0 }}>
         <Trans>
           Pick the category you used for carrying debt. Its negative balance
-          seeds tracked debt; transaction categories are not changed.
+          seeds unfunded debt; transaction categories are not changed.
         </Trans>
       </Paragraph>
       <CategoryAutocomplete
@@ -287,7 +287,7 @@ export function EnableDebtTrackingModal({
         </Paragraph>
       )}
       <Paragraph style={{ margin: 0 }}>
-        <Trans>Starting tracked debt amount</Trans>
+        <Trans>Starting unfunded debt amount</Trans>
       </Paragraph>
       <InitialFocus>
         <AmountInput
@@ -390,7 +390,7 @@ export function EnableDebtTrackingModal({
                 <Paragraph style={{ margin: 0 }}>
                   <Trans>
                     Actual will walk this account's history, treat inbound
-                    transfers as debt payments, and set tracked debt from
+                    transfers as debt payments, and set unfunded debt from
                     unfunded spend.
                   </Trans>
                 </Paragraph>

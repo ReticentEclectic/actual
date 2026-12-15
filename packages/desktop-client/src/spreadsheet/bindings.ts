@@ -195,8 +195,10 @@ export const envelopeBudget = {
   catLongGoal: envelopeParametrizedField('long-goal'),
 
   debtBudgeted: envelopeParametrizedField('debt-budget'),
+  debtFunded: envelopeParametrizedField('debt-funded'),
   debtSumAmount: envelopeParametrizedField('debt-sum-amount'),
   debtBalance: envelopeParametrizedField('debt-leftover'),
+  debtPaymentAvailable: envelopeParametrizedField('debt-payment-available'),
   debtGroupBudgeted: 'debt-group-budget',
   debtGroupSumAmount: 'debt-group-sum-amount',
   debtGroupBalance: 'debt-group-leftover',
@@ -226,8 +228,10 @@ export const trackingBudget = {
   catLongGoal: trackingParametrizedField('long-goal'),
 
   debtBudgeted: trackingParametrizedField('debt-budget'),
+  debtFunded: trackingParametrizedField('debt-funded'),
   debtSumAmount: trackingParametrizedField('debt-sum-amount'),
   debtBalance: trackingParametrizedField('debt-leftover'),
+  debtPaymentAvailable: trackingParametrizedField('debt-payment-available'),
   debtGroupBudgeted: 'debt-group-budget',
   debtGroupSumAmount: 'debt-group-sum-amount',
   debtGroupBalance: 'debt-group-leftover',
