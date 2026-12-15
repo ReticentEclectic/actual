@@ -28,6 +28,7 @@ import {
   seedTrackedDebt,
   setDebtBudget,
   setDebtMinimumPayment,
+  setDebtPaydownPlan,
 } from './debt';
 import * as goalActions from './goal-template';
 import { sortCategories } from './sort-categories';
@@ -154,6 +155,7 @@ export type BudgetHandlers = {
   'debt/seed-from-opening-balance': typeof seedDebtFromOpeningBalance;
   'debt/set-budget': typeof setDebtBudget;
   'debt/set-minimum': typeof setDebtMinimumPayment;
+  'debt/set-paydown-plan': typeof setDebtPaydownPlan;
   'debt/get-meta': typeof getDebtAccountMetaHandler;
   'debt/get-history': typeof getDebtHistoryHandler;
   'debt/get-extra-paid': typeof getExtraPaidHandler;
@@ -297,6 +299,7 @@ app.method(
 );
 app.method('debt/set-budget', mutator(undoable(setDebtBudget)));
 app.method('debt/set-minimum', mutator(undoable(setDebtMinimumPayment)));
+app.method('debt/set-paydown-plan', mutator(undoable(setDebtPaydownPlan)));
 app.method('debt/get-meta', getDebtAccountMetaHandler);
 app.method('debt/get-history', getDebtHistoryHandler);
 app.method('debt/get-extra-paid', getExtraPaidHandler);

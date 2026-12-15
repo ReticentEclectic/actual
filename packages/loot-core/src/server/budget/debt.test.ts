@@ -30,6 +30,7 @@ import {
   seedTrackedDebt,
   setDebtBudget,
   setDebtMinimumPayment,
+  setDebtPaydownPlan,
   settleDebtAccrual,
   setTrackedDebt,
   toDbMonth,
@@ -1057,6 +1058,35 @@ describe('debt account meta / extra paid / disable', () => {
       minimumPayment: null,
     });
     expect((await getDebtAccountMeta('card'))?.minimum_payment).toBeNull();
+  });
+
+  it('setDebtPaydownPlan upserts plan targets on debt_account_meta', async () => {
+    await db.insertAccount({ id: 'card', name: 'Card', debt_tracking: 1 });
+
+    const first = await setDebtPaydownPlan({
+      accountId: 'card',
+      monthlyExtra: 5000,
+      targetMonth: '2025-06',
+    });
+    expect(first.plan_monthly_extra).toBe(5000);
+    expect(first.plan_target_month).toBe(202506);
+
+    const second = await setDebtPaydownPlan({
+      accountId: 'card',
+      monthlyExtra: null,
+      targetMonth: '2026-01',
+    });
+    expect(second.plan_monthly_extra).toBeNull();
+    expect(second.plan_target_month).toBe(202601);
+
+    await setDebtPaydownPlan({
+      accountId: 'card',
+      monthlyExtra: null,
+      targetMonth: null,
+    });
+    const cleared = await getDebtAccountMeta('card');
+    expect(cleared?.plan_monthly_extra).toBeNull();
+    expect(cleared?.plan_target_month).toBeNull();
   });
 
   it('getExtraPaidThisCycle is payments beyond debt budget', async () => {

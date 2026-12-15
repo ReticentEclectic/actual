@@ -90,9 +90,6 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
     const [collapsedGroupIds = [], setCollapsedGroupIdsPref] =
       useLocalPref('budget.collapsed');
     const [showHiddenCategories] = useLocalPref('budget.showHiddenCategories');
-    const [showLegacyDebtOwed = false] = useLocalPref(
-      'budget.showLegacyDebtOwed',
-    );
     function onCollapse(value: Array<CategoryGroupEntity['id']>) {
       setCollapsedGroupIdsPref(value);
     }
@@ -141,20 +138,18 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
         items.push({ type: 'new-group' });
       }
 
-      // Soft-deprecated: hidden by default; enable via budget menu escape hatch.
-      if (showLegacyDebtOwed) {
-        const debtOwedGroup = buildDebtOwedGroup(accounts);
-        if (debtOwedGroup) {
-          items.push({ type: 'debt-owed-group', value: debtOwedGroup });
-          if (!collapsedGroupIds.includes(debtOwedGroup.id)) {
-            items.push(
-              ...debtOwedGroup.categories.map((leaf): BudgetItem => ({
-                type: 'debt-owed-category',
-                value: leaf,
-                group: debtOwedGroup,
-              })),
-            );
-          }
+      // Card payments: budget-side Planned / extra-principal assigns.
+      const debtOwedGroup = buildDebtOwedGroup(accounts);
+      if (debtOwedGroup) {
+        items.push({ type: 'debt-owed-group', value: debtOwedGroup });
+        if (!collapsedGroupIds.includes(debtOwedGroup.id)) {
+          items.push(
+            ...debtOwedGroup.categories.map((leaf): BudgetItem => ({
+              type: 'debt-owed-category',
+              value: leaf,
+              group: debtOwedGroup,
+            })),
+          );
         }
       }
 
@@ -191,7 +186,6 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
       newCategoryForGroup,
       isAddingGroup,
       showHiddenCategories,
-      showLegacyDebtOwed,
     ]);
 
     const [dragState, setDragState] = useState<LocalDragState>(null);

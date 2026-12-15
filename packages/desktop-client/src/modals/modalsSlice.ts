@@ -91,6 +91,15 @@ export type Modal =
       };
     }
   | {
+      name: 'debt-payment';
+      options: {
+        accountId: AccountEntity['id'];
+        accountName: string;
+        /** Suggested payment amount in cents. */
+        defaultAmount: number;
+      };
+    }
+  | {
       name: 'account-group-menu';
       options: {
         groupId: AccountGroupEntity['id'];
@@ -651,7 +660,6 @@ export type Modal =
       options: {
         onAddCategoryGroup: () => void;
         onToggleHiddenCategories: () => void;
-        onToggleLegacyDebtOwed: () => void;
         onSwitchBudgetFile: () => void;
       };
     }

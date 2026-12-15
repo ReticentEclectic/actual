@@ -32,8 +32,8 @@
  *   stays net-neutral — Funded is NOT part of `debt-group-budget` /
  *   `total-budgeted`.
  * - **Planned** (`amount`): budget-screen assigns from To Budget (extra
- *   principal / paydown; legacy Debt Owed UI still writes this). Planned
- *   DOES roll into `total-budgeted`. Account view does not budget these.
+ *   principal / paydown via Card payments). Planned DOES roll into
+ *   `total-budgeted`. Account view does not budget these.
  * Paying the card spends payment Available preferring Funded first;
  * leftover = Planned + Funded − debt payments.
  *
@@ -189,8 +189,7 @@ export function getPaymentAvailableBalances({
 /**
  * Suggested Planned assign for the budget screen: current **Unfunded
  * debt** (`tracked_debt`). Funded payment Available already covers
- * funded card spend — do not re-assign that slice via Debt Owed /
- * Planned (soft-deprecation double-count guard).
+ * funded card spend — do not re-assign that slice via Planned.
  */
 export function getSuggestedPlannedAssign(
   accountId: AccountEntity['id'],
@@ -206,10 +205,9 @@ export function getSuggestedPlannedAssign(
  * Upsert Planned payment Available for an account/month (To Budget–
  * consuming). **Budget-screen assignment** — not account-view budgeting.
  * Writes sync via normal LWW cell messages; the sheet mirrors via
- * `handleDebtBudgetChange`. Hook for budget-side Planned / paydown
- * assigns (legacy Debt Owed UI still calls this).
+ * `handleDebtBudgetChange`. Card payments / paydown-plan assigns call this.
  *
- * Soft-deprecation: Planned is for **unfunded** paydown. Funded spend
+ * Planned is for **unfunded** paydown and extra principal. Funded spend
  * already sits in `funded_amount` and must not also be assigned here
  * (see {@link getSuggestedPlannedAssign}). Amounts above unfunded debt
  * are allowed (extra principal) but are not needed to cover Funded.
@@ -346,6 +344,61 @@ export async function setDebtMinimumPayment({
       id: accountId,
       minimum_payment: safeMinimum,
       minimum_payment_month: safeMinimum == null ? null : dbMonth,
+      tombstone: 0,
+    });
+  }
+
+  const meta = await getDebtAccountMeta(accountId);
+  if (!meta) {
+    throw new Error(`Failed to read debt_account_meta for ${accountId}`);
+  }
+  return meta;
+}
+
+/**
+ * Upsert paydown plan targets on the account (config only — Planned
+ * assigns that fulfill the plan happen on the budget screen).
+ */
+export async function setDebtPaydownPlan({
+  accountId,
+  monthlyExtra,
+  targetMonth,
+}: {
+  accountId: AccountEntity['id'];
+  monthlyExtra: number | null;
+  targetMonth: string | null;
+}): Promise<db.DbDebtAccountMeta> {
+  const account = await db.getAccount(accountId);
+  if (!account) {
+    throw new Error(`Account ${accountId} not found`);
+  }
+
+  const safeExtra =
+    monthlyExtra == null
+      ? null
+      : safeNumber(Math.max(0, Math.round(monthlyExtra)));
+  const safeTarget =
+    targetMonth == null || targetMonth === '' ? null : toDbMonth(targetMonth);
+
+  const existing = await db.first<db.DbDebtAccountMeta>(
+    `SELECT * FROM debt_account_meta WHERE id = ?`,
+    [accountId],
+  );
+
+  if (existing) {
+    await db.update('debt_account_meta', {
+      id: accountId,
+      plan_monthly_extra: safeExtra,
+      plan_target_month: safeTarget,
+      tombstone: 0,
+    });
+  } else {
+    await db.insert('debt_account_meta', {
+      id: accountId,
+      minimum_payment: null,
+      minimum_payment_month: null,
+      plan_monthly_extra: safeExtra,
+      plan_target_month: safeTarget,
       tombstone: 0,
     });
   }

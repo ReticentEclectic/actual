@@ -157,7 +157,7 @@ describe('getGoalDifference', () => {
 });
 
 describe('buildDebtOwedGroup', () => {
-  it('labels the soft-deprecated group as legacy', () => {
+  it('labels the group as Card payments for Planned assigns', () => {
     const group = buildDebtOwedGroup([
       {
         id: 'card',
@@ -168,17 +168,32 @@ describe('buildDebtOwedGroup', () => {
         closed: 0,
       } as Parameters<typeof buildDebtOwedGroup>[0][number],
     ]);
-    expect(group?.name).toMatch(/legacy/i);
+    expect(group?.name).toMatch(/card payments/i);
+    expect(group?.id).toBe('card-payments');
     expect(group?.categories).toHaveLength(1);
   });
 
-  it('returns null when no unfunded debt accounts exist', () => {
+  it('includes debt-tracked accounts even with zero unfunded debt', () => {
+    const group = buildDebtOwedGroup([
+      {
+        id: 'card',
+        name: 'Card',
+        debt_tracking: 1,
+        tracked_debt: 0,
+        offbudget: 0,
+        closed: 0,
+      } as Parameters<typeof buildDebtOwedGroup>[0][number],
+    ]);
+    expect(group?.categories).toHaveLength(1);
+  });
+
+  it('returns null when no debt-tracked accounts exist', () => {
     expect(
       buildDebtOwedGroup([
         {
-          id: 'card',
-          name: 'Card',
-          debt_tracking: 1,
+          id: 'checking',
+          name: 'Checking',
+          debt_tracking: 0,
           tracked_debt: 0,
           offbudget: 0,
           closed: 0,

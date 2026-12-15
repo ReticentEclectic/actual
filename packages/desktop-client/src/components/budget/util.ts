@@ -24,10 +24,10 @@ import type { useSpreadsheet } from '#hooks/useSpreadsheet';
 
 import { getValidMonthBounds } from './MonthsContext';
 
-/** Client-only synthetic group id for the Debt Owed budget block. */
-export const DEBT_OWED_GROUP_ID = 'debt-owed';
+/** Client-only synthetic group id for budget-side Planned card payments. */
+export const DEBT_OWED_GROUP_ID = 'card-payments';
 
-/** Synthetic leaf representing a debt-tracked account in Debt Owed. */
+/** Synthetic leaf representing a debt-tracked account for Planned assigns. */
 export type DebtOwedLeaf = {
   id: AccountEntity['id'];
   name: string;
@@ -42,10 +42,8 @@ export type DebtOwedGroup = {
 };
 
 /**
- * On-budget, open accounts with debt tracking and positive unfunded debt
- * (`tracked_debt`). These drive Debt Owed group visibility during
- * soft-deprecation — Funded payment Available is separate and must not
- * require a matching Debt Owed assign.
+ * On-budget, open accounts with debt tracking. Budget screen shows these
+ * for Planned / extra-principal assigns into payment Available.
  */
 export function getDebtOwedAccounts(
   accounts: AccountEntity[] | undefined | null,
@@ -55,18 +53,14 @@ export function getDebtOwedAccounts(
   }
   return accounts.filter(
     account =>
-      !account.closed &&
-      !account.offbudget &&
-      account.debt_tracking === 1 &&
-      (account.tracked_debt ?? 0) > 0,
+      !account.closed && !account.offbudget && account.debt_tracking === 1,
   );
 }
 
 /**
- * Build the client-only Debt Owed group from debt-tracked accounts.
- * Soft-deprecated as the primary paydown surface — callers should only
- * inject this when `budget.showLegacyDebtOwed` is enabled. Engine /
- * sheet wiring stays intact for Funded/Planned payment Available.
+ * Build the client-only Card payments group for Planned assigns.
+ * Engine / sheet wiring (`debt_budgets.amount`) stays the payment Available
+ * Planned ledger — account view is balances + pay CTAs only.
  */
 export function buildDebtOwedGroup(
   accounts: AccountEntity[],
@@ -78,7 +72,7 @@ export function buildDebtOwedGroup(
 
   return {
     id: DEBT_OWED_GROUP_ID,
-    name: t('Debt Owed (legacy)'),
+    name: t('Card payments'),
     categories: debtAccounts.map(account => ({
       id: account.id,
       name: account.name,

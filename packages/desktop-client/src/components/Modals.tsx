@@ -41,6 +41,7 @@ import { CreateAccountModal } from './modals/CreateAccountModal';
 import { CreateEncryptionKeyModal } from './modals/CreateEncryptionKeyModal';
 import { CreateLocalAccountModal } from './modals/CreateLocalAccountModal';
 import { DebtBudgetMenuModal } from './modals/DebtBudgetMenuModal';
+import { DebtPaymentModal } from './modals/DebtPaymentModal';
 import { EditUserAccess } from './modals/EditAccess';
 import { EditFieldModal } from './modals/EditFieldModal';
 import { EditRuleModal } from './modals/EditRuleModal';
@@ -161,6 +162,8 @@ export function Modals() {
 
         case 'enable-debt-tracking':
           return <EnableDebtTrackingModal key={key} {...modal.options} />;
+        case 'debt-payment':
+          return <DebtPaymentModal key={key} {...modal.options} />;
 
         case 'account-group-menu':
           return <AccountGroupMenuModal key={key} {...modal.options} />;
