@@ -69,7 +69,7 @@ export function getBudgetRange(
 }
 
 // The latest month with a non-zero amount in the active budget type
-// (or a Debt Owed assignment). Envelope and tracking amounts are stored
+// (or a Card payments Planned assignment). Envelope and tracking amounts are stored
 // separately, so each type extends its own range.
 async function getLatestAllocatedMonth(): Promise<string | null> {
   const table =
@@ -246,7 +246,7 @@ function handleAccountChange(months, oldValue, newValue) {
     });
   }
 
-  // Keep Debt Owed leaf cells / group deps in sync when tracking toggles.
+  // Keep Card payments Planned leaf cells / group deps in sync when tracking toggles.
   if (!oldValue || oldValue.debt_tracking !== newValue.debt_tracking) {
     const enabled = newValue.debt_tracking === 1 && newValue.offbudget !== 1;
     if (enabled) {
@@ -563,7 +563,7 @@ export async function createBudget(months) {
       }
     });
 
-    // Debt Owed cells before createSummary so total-budgeted can depend on
+    // Card payments Planned cells before createSummary so total-budgeted can depend on
     // debt-group-budget.
     const debtAccountIds = getDebtTrackedAccountIds();
     for (const accountId of debtAccountIds) {

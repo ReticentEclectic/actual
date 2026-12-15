@@ -3,4 +3,4 @@ category: Features
 authors: [ReticentEclectic]
 ---
 
-Show a Debt Owed budget group for tracked credit card debt so payment amounts reduce Available
+Show a Card payments budget group for tracked credit card debt so Planned payment amounts reduce Available

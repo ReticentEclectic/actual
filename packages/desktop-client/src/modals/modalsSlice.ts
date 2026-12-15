@@ -457,7 +457,7 @@ export type Modal =
       };
     }
   | {
-      name: 'debt-budget-menu';
+      name: 'card-payment-menu';
       options: {
         accountId: AccountEntity['id'];
         accountName: string;

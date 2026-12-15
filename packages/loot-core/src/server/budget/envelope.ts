@@ -184,7 +184,7 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
       'debt-group-budget',
     ],
     run: (...amounts) => {
-      // Negate budgeted amount (includes Debt Owed payment intents)
+      // Negate budgeted amount (includes Card payment Planned intents)
       return -sumAmounts(...amounts);
     },
   });

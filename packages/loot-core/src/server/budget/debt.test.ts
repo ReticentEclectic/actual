@@ -479,10 +479,10 @@ describe('debt accrual engine', () => {
       ),
     ).toBe(-14000);
 
-    // Debt Owed is parallel storage — never a categories row for reports.
+    // Card payments Planned is parallel storage — never a categories row for reports.
     const debtCategory = await db.first(
       `SELECT id FROM categories WHERE id = ? OR name = ?`,
-      ['card', 'Debt Owed'],
+      ['card', 'Card payments'],
     );
     expect(debtCategory).toBeFalsy();
   });
@@ -912,7 +912,7 @@ describe('toggle-on Case A / B / opening-balance', () => {
   });
 });
 
-describe('debt_budgets / Debt Owed sheet cells', () => {
+describe('debt_budgets / Card payments sheet cells', () => {
   beforeEach(global.emptyDatabase());
   afterEach(global.emptyDatabase());
 
@@ -1001,7 +1001,7 @@ describe('debt_budgets / Debt Owed sheet cells', () => {
     expect(sheet.getCellValue(janSheet, 'to-budget')).toBe(6500);
   });
 
-  it('does not create real category rows for Debt Owed', async () => {
+  it('does not create real category rows for Card payments', async () => {
     await db.insertAccount({
       id: 'card',
       name: 'Card',
@@ -1016,7 +1016,7 @@ describe('debt_budgets / Debt Owed sheet cells', () => {
 
     const fakeCategory = await db.first(
       `SELECT id FROM categories WHERE id = ? OR name = ?`,
-      ['card', 'Debt Owed'],
+      ['card', 'Card payments'],
     );
     expect(fakeCategory).toBeFalsy();
 
@@ -1615,12 +1615,12 @@ describe('payment Available Funded / Planned ledger', () => {
     );
     expect(getDebtBudget({ account: 'card', month: '2024-01' })).toBe(0);
     expect(sheet.getCellValue(janSheet, 'debt-funded-card')).toBe(8000);
-    // Debt Owed leftover excludes Funded (no double-count with Planned UI).
+    // Planned leftover excludes Funded (no double-count with Planned UI).
     expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(0);
     expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
       8000,
     );
-    // Funded auto-move must not claim To Budget (unlike Planned / Debt Owed).
+    // Funded auto-move must not claim To Budget (unlike Planned / Card payments).
     expect(sheet.getCellValue(janSheet, 'to-budget')).toBe(toBudgetBefore);
     expect((await db.getAccount('card'))?.tracked_debt).toBe(0);
   });
@@ -1828,7 +1828,7 @@ describe('payment Available Funded / Planned ledger', () => {
     expect(sheet.getCellValue(janSheet, 'debt-funded-card')).toBe(6000);
     expect(sheet.getCellValue(janSheet, 'debt-group-budget')).toBe(2500);
     expect(sheet.getCellValue(janSheet, 'to-budget')).toBe(7500);
-    // Debt Owed leftover is Planned-only; payment Available includes Funded.
+    // Planned leftover is Planned-only; payment Available includes Funded.
     expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(2500);
     expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
       8500,

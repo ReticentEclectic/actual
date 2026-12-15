@@ -25,27 +25,27 @@ import type { useSpreadsheet } from '#hooks/useSpreadsheet';
 import { getValidMonthBounds } from './MonthsContext';
 
 /** Client-only synthetic group id for budget-side Planned card payments. */
-export const DEBT_OWED_GROUP_ID = 'card-payments';
+export const CARD_PAYMENTS_GROUP_ID = 'card-payments';
 
 /** Synthetic leaf representing a debt-tracked account for Planned assigns. */
-export type DebtOwedLeaf = {
+export type CardPaymentLeaf = {
   id: AccountEntity['id'];
   name: string;
-  group: typeof DEBT_OWED_GROUP_ID;
+  group: typeof CARD_PAYMENTS_GROUP_ID;
   tracked_debt: number;
 };
 
-export type DebtOwedGroup = {
-  id: typeof DEBT_OWED_GROUP_ID;
+export type CardPaymentGroup = {
+  id: typeof CARD_PAYMENTS_GROUP_ID;
   name: string;
-  categories: DebtOwedLeaf[];
+  categories: CardPaymentLeaf[];
 };
 
 /**
  * On-budget, open accounts with debt tracking. Budget screen shows these
  * for Planned / extra-principal assigns into payment Available.
  */
-export function getDebtOwedAccounts(
+export function getCardPaymentAccounts(
   accounts: AccountEntity[] | undefined | null,
 ): AccountEntity[] {
   if (!accounts) {
@@ -62,21 +62,21 @@ export function getDebtOwedAccounts(
  * Engine / sheet wiring (`debt_budgets.amount`) stays the payment Available
  * Planned ledger — account view is balances + pay CTAs only.
  */
-export function buildDebtOwedGroup(
+export function buildCardPaymentGroup(
   accounts: AccountEntity[],
-): DebtOwedGroup | null {
-  const debtAccounts = getDebtOwedAccounts(accounts);
+): CardPaymentGroup | null {
+  const debtAccounts = getCardPaymentAccounts(accounts);
   if (debtAccounts.length === 0) {
     return null;
   }
 
   return {
-    id: DEBT_OWED_GROUP_ID,
+    id: CARD_PAYMENTS_GROUP_ID,
     name: t('Card payments'),
     categories: debtAccounts.map(account => ({
       id: account.id,
       name: account.name,
-      group: DEBT_OWED_GROUP_ID,
+      group: CARD_PAYMENTS_GROUP_ID,
       tracked_debt: account.tracked_debt ?? 0,
     })),
   };

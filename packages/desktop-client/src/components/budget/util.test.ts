@@ -2,7 +2,8 @@ import { theme } from '@actual-app/components/theme';
 import { setNumberFormat } from '@actual-app/core/shared/util';
 
 import {
-  buildDebtOwedGroup,
+  buildCardPaymentGroup,
+  getCardPaymentAccounts,
   getGoalDifference,
   getGoalProgress,
   getGoalRingProgress,
@@ -156,9 +157,46 @@ describe('getGoalDifference', () => {
   });
 });
 
-describe('buildDebtOwedGroup', () => {
+describe('getCardPaymentAccounts', () => {
+  type AccountArg = Parameters<typeof getCardPaymentAccounts>[0];
+  type Account = NonNullable<AccountArg>[number];
+
+  function account(partial: {
+    id: string;
+    debt_tracking?: number;
+    offbudget?: number;
+    closed?: number;
+  }): Account {
+    return {
+      id: partial.id,
+      name: partial.id,
+      debt_tracking: partial.debt_tracking ?? 1,
+      tracked_debt: 0,
+      offbudget: partial.offbudget ?? 0,
+      closed: partial.closed ?? 0,
+    } as Account;
+  }
+
+  it('returns only open on-budget debt-tracked accounts', () => {
+    expect(
+      getCardPaymentAccounts([
+        account({ id: 'card' }),
+        account({ id: 'closed', closed: 1 }),
+        account({ id: 'offbudget', offbudget: 1 }),
+        account({ id: 'checking', debt_tracking: 0 }),
+      ]).map(a => a.id),
+    ).toEqual(['card']);
+  });
+
+  it('returns an empty list when accounts are missing', () => {
+    expect(getCardPaymentAccounts(undefined)).toEqual([]);
+    expect(getCardPaymentAccounts(null)).toEqual([]);
+  });
+});
+
+describe('buildCardPaymentGroup', () => {
   it('labels the group as Card payments for Planned assigns', () => {
-    const group = buildDebtOwedGroup([
+    const group = buildCardPaymentGroup([
       {
         id: 'card',
         name: 'Card',
@@ -166,7 +204,7 @@ describe('buildDebtOwedGroup', () => {
         tracked_debt: 5000,
         offbudget: 0,
         closed: 0,
-      } as Parameters<typeof buildDebtOwedGroup>[0][number],
+      } as Parameters<typeof buildCardPaymentGroup>[0][number],
     ]);
     expect(group?.name).toMatch(/card payments/i);
     expect(group?.id).toBe('card-payments');
@@ -174,7 +212,7 @@ describe('buildDebtOwedGroup', () => {
   });
 
   it('includes debt-tracked accounts even with zero unfunded debt', () => {
-    const group = buildDebtOwedGroup([
+    const group = buildCardPaymentGroup([
       {
         id: 'card',
         name: 'Card',
@@ -182,14 +220,14 @@ describe('buildDebtOwedGroup', () => {
         tracked_debt: 0,
         offbudget: 0,
         closed: 0,
-      } as Parameters<typeof buildDebtOwedGroup>[0][number],
+      } as Parameters<typeof buildCardPaymentGroup>[0][number],
     ]);
     expect(group?.categories).toHaveLength(1);
   });
 
   it('returns null when no debt-tracked accounts exist', () => {
     expect(
-      buildDebtOwedGroup([
+      buildCardPaymentGroup([
         {
           id: 'checking',
           name: 'Checking',
@@ -197,7 +235,7 @@ describe('buildDebtOwedGroup', () => {
           tracked_debt: 0,
           offbudget: 0,
           closed: 0,
-        } as Parameters<typeof buildDebtOwedGroup>[0][number],
+        } as Parameters<typeof buildCardPaymentGroup>[0][number],
       ]),
     ).toBeNull();
   });

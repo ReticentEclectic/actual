@@ -14,7 +14,10 @@ import { Row } from '#components/table';
 import { useAccounts } from '#hooks/useAccounts';
 import { useLocalPref } from '#hooks/useLocalPref';
 
-import { DebtOwedCategory, DebtOwedGroupHeader } from './DebtOwedCategory';
+import {
+  CardPaymentCategory,
+  CardPaymentGroupHeader,
+} from './CardPaymentCategory';
 import { ExpenseCategory } from './ExpenseCategory';
 import { ExpenseGroup } from './ExpenseGroup';
 import { IncomeCategory } from './IncomeCategory';
@@ -22,8 +25,8 @@ import { IncomeGroup } from './IncomeGroup';
 import { IncomeHeader } from './IncomeHeader';
 import { SidebarCategory } from './SidebarCategory';
 import { SidebarGroup } from './SidebarGroup';
-import { buildDebtOwedGroup, separateGroups } from './util';
-import type { DebtOwedGroup, DebtOwedLeaf } from './util';
+import { buildCardPaymentGroup, separateGroups } from './util';
+import type { CardPaymentGroup, CardPaymentLeaf } from './util';
 
 type BudgetItem =
   | { type: 'new-group' }
@@ -34,11 +37,11 @@ type BudgetItem =
       value: CategoryEntity;
       group: CategoryGroupEntity;
     }
-  | { type: 'debt-owed-group'; value: DebtOwedGroup }
+  | { type: 'card-payments-group'; value: CardPaymentGroup }
   | {
-      type: 'debt-owed-category';
-      value: DebtOwedLeaf;
-      group: DebtOwedGroup;
+      type: 'card-payment-category';
+      value: CardPaymentLeaf;
+      group: CardPaymentGroup;
     }
   | { type: 'income-separator' }
   | { type: 'income-group'; value: CategoryGroupEntity }
@@ -139,15 +142,15 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
       }
 
       // Card payments: budget-side Planned / extra-principal assigns.
-      const debtOwedGroup = buildDebtOwedGroup(accounts);
-      if (debtOwedGroup) {
-        items.push({ type: 'debt-owed-group', value: debtOwedGroup });
-        if (!collapsedGroupIds.includes(debtOwedGroup.id)) {
+      const cardPaymentGroup = buildCardPaymentGroup(accounts);
+      if (cardPaymentGroup) {
+        items.push({ type: 'card-payments-group', value: cardPaymentGroup });
+        if (!collapsedGroupIds.includes(cardPaymentGroup.id)) {
           items.push(
-            ...debtOwedGroup.categories.map((leaf): BudgetItem => ({
-              type: 'debt-owed-category',
+            ...cardPaymentGroup.categories.map((leaf): BudgetItem => ({
+              type: 'card-payment-category',
               value: leaf,
-              group: debtOwedGroup,
+              group: cardPaymentGroup,
             })),
           );
         }
@@ -351,18 +354,18 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
                 />
               );
               break;
-            case 'debt-owed-group':
+            case 'card-payments-group':
               content = (
-                <DebtOwedGroupHeader
+                <CardPaymentGroupHeader
                   group={item.value}
                   collapsed={collapsedGroupIds.includes(item.value.id)}
                   onToggleCollapse={onToggleCollapse}
                 />
               );
               break;
-            case 'debt-owed-category':
+            case 'card-payment-category':
               content = (
-                <DebtOwedCategory
+                <CardPaymentCategory
                   leaf={item.value}
                   group={item.group}
                   editingCell={editingCell}
@@ -428,10 +431,10 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
           return (
             <DropHighlightPosContext.Provider
               key={
-                item.type === 'debt-owed-group'
-                  ? 'debt-owed-group'
-                  : item.type === 'debt-owed-category'
-                    ? `debt-owed-${item.value.id}`
+                item.type === 'card-payments-group'
+                  ? 'card-payments-group'
+                  : item.type === 'card-payment-category'
+                    ? `card-payment-${item.value.id}`
                     : 'value' in item
                       ? item.value.id
                       : item.type === 'income-separator'

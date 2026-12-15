@@ -40,7 +40,7 @@ import { CoverModal } from './modals/CoverModal';
 import { CreateAccountModal } from './modals/CreateAccountModal';
 import { CreateEncryptionKeyModal } from './modals/CreateEncryptionKeyModal';
 import { CreateLocalAccountModal } from './modals/CreateLocalAccountModal';
-import { DebtBudgetMenuModal } from './modals/DebtBudgetMenuModal';
+import { CardPaymentMenuModal } from './modals/CardPaymentMenuModal';
 import { DebtPaymentModal } from './modals/DebtPaymentModal';
 import { EditUserAccess } from './modals/EditAccess';
 import { EditFieldModal } from './modals/EditFieldModal';
@@ -328,13 +328,13 @@ export function Modals() {
         case 'category-menu':
           return <CategoryMenuModal key={key} {...modal.options} />;
 
-        case 'debt-budget-menu':
+        case 'card-payment-menu':
           return (
             <SheetNameProvider
               key={key}
               name={monthUtils.sheetForMonth(modal.options.month)}
             >
-              <DebtBudgetMenuModal {...modal.options} />
+              <CardPaymentMenuModal {...modal.options} />
             </SheetNameProvider>
           );
 

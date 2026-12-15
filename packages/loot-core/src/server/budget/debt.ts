@@ -481,8 +481,8 @@ export function getDebtTrackedAccountIds(): string[] {
  * `debt-funded-*` (Funded, static — NOT in total-budgeted),
  * `debt-sum-amount-*` (debt payments, expense sign),
  * `debt-leftover-*` (Planned remaining after Funded-first payments —
- *   Debt Owed Balance; excludes Funded so Funded spend is not double-
- *   counted as a Debt Owed leftover),
+ *   Planned remaining (Card payments); excludes Funded so Funded spend is not double-
+ *   counted as a Planned leftover),
  * `debt-payment-available-*` (Planned + Funded − payments).
  */
 export function createDebtAccountCells(
@@ -519,7 +519,7 @@ export function createDebtAccountCells(
     },
   });
 
-  // Debt Owed Balance = Planned remaining after payments draw Funded first.
+  // Planned remaining (Card payments) = Planned remaining after payments draw Funded first.
   // Funded must not inflate this cell (soft-deprecation double-count guard).
   sheet.get().createDynamic(sheetName, `debt-leftover-${accountId}`, {
     initialValue: 0,
@@ -549,7 +549,7 @@ export function createDebtAccountCells(
 }
 
 /**
- * Create Debt Owed group rollup cells. Always created (even with empty
+ * Create Card payments group rollup cells. Always created (even with empty
  * deps → 0) so `total-budgeted` can list a stable `debt-group-budget` dep.
  */
 export function createDebtGroupCells(
