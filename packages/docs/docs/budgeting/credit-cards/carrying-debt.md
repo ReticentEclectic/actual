@@ -55,8 +55,8 @@ A debt payment spends **Payment Available** (Funded first) and reduces **Unfunde
 
 ## Refunds
 
-- A refund in the **same month** as the original spend re-runs that month's debt math, so tracked debt usually drops automatically.
-- A refund in a **later month**, after you already assigned Planned payment money, reduces unfunded debt and can release freed Planned dollars to **To Budget** (Envelope) or unassign them (Tracking).
+- A refund in the **same month** as the original spend re-runs that month's debt math, so **Unfunded debt** and **Funded** payment Available reverse with the net spend.
+- A refund in a **later month** first reduces **Unfunded debt**. Freed **Planned** dollars return to **To Budget** (Envelope) or unassign (Tracking). Any refund beyond that clears leftover prior-month **Funded** payment Available (without a second To Budget credit — the categorized refund already restored category capacity).
 
 ## Track Progress Over Time
 

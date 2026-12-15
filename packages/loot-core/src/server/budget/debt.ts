@@ -38,9 +38,10 @@
  * leftover = Planned + Funded − debt payments.
  *
  * Refunds: same-cycle refunds net into monthly spend so accrual and
- * Funded reverse cleanly. Later-cycle refunds reduce running debt and
- * release Planned (`amount`) back to To Budget (envelope) / unassign
- * (tracking), capped at `min(refund, debt_reduction, debt_budgets.amount)`.
+ * Funded reverse cleanly. Later-cycle refunds (1) reduce unfunded debt,
+ * (2) release Planned back to To Budget (envelope) / unassign (tracking),
+ * and (3) free leftover prior-month Funded without a second To Budget
+ * credit (categorized refund already restored category capacity).
  *
  * Seeding: shared `debt/seed` API used by toggle-on Case A/B, opening-
  * balance, manual override, and (later) YNAB import. When
@@ -97,7 +98,7 @@ export function debtHistoryId(
 }
 
 /**
- * Stable primary key for a monthly payment Available / Debt Owed row.
+ * Stable primary key for a monthly payment Available (`debt_budgets`) row.
  * Same shape as history / category budgets: `{YYYYMM}-{accountId}`.
  */
 export function debtBudgetId(
@@ -109,7 +110,7 @@ export function debtBudgetId(
 
 /**
  * Read Planned payment Available for an account/month (cents).
- * Legacy Debt Owed UI reads this as the budgeted assign.
+ * Budget Card payments UI reads this as the Planned assign.
  */
 export function getDebtBudget({
   account,
@@ -247,8 +248,7 @@ export function setDebtBudget({
 /**
  * Upsert Funded payment Available for an account/month. Called by settle
  * from waterfill-funded debt-tracked spend. Does not touch Planned
- * (`amount`) so manual Debt Owed assigns are not double-counted into
- * To Budget.
+ * (`amount`) so Planned assigns are not double-counted into To Budget.
  */
 export async function setDebtFundedAmount({
   account,
@@ -1001,10 +1001,10 @@ export function laterCycleRefundAgainstPrior(
 }
 
 /**
- * Release Debt Owed budgeted dollars after a later-cycle refund.
- * Cap: `min(refundApplied, debt_budgets.amount + prior release)`.
- * Idempotent via `refund_release` delta tracking — reducing `amount`
- * returns money to To Budget (envelope) / unassigns (tracking).
+ * Release Planned payment Available after a later-cycle refund that
+ * reduced unfunded debt. Cap: `min(refundApplied, amount + prior release)`.
+ * Idempotent via `refund_release` delta tracking — reducing Planned
+ * `amount` returns money to To Budget (envelope) / unassigns (tracking).
  */
 export async function applyDebtBudgetRefundRelease({
   accountId,
@@ -1056,6 +1056,79 @@ export async function applyDebtBudgetRefundRelease({
   }
 
   return { released: newRelease, amount: newAmount };
+}
+
+/**
+ * Shrink Funded payment Available on a prior spend month after a
+ * later-cycle refund has already covered unfunded debt (excess refund).
+ *
+ * Funded was never in `total-budgeted`, so this only clears leftover
+ * Funded (after Funded-first payments) — it does **not** credit To Budget
+ * (the categorized refund already restored category / To Budget capacity).
+ * Re-settle is idempotent: waterfill rewrites Funded, then excess re-applies.
+ */
+export async function applyDebtFundedRefundRelease({
+  accountId,
+  month,
+  refundExcess,
+}: {
+  accountId: AccountEntity['id'];
+  month: string;
+  refundExcess: number;
+}): Promise<{ released: number; fundedAmount: number }> {
+  const safeExcess = Math.max(0, Math.round(refundExcess));
+  if (safeExcess <= 0) {
+    return {
+      released: 0,
+      fundedAmount: getDebtFundedAmount({ account: accountId, month }),
+    };
+  }
+
+  const funded = getDebtFundedAmount({ account: accountId, month });
+  const payments = getDebtPaymentsForMonth(accountId, month);
+  const fundedRemaining = Math.max(0, funded - Math.min(payments, funded));
+  const take = Math.min(safeExcess, fundedRemaining);
+  if (take <= 0) {
+    return { released: 0, fundedAmount: funded };
+  }
+
+  const newFunded = funded - take;
+  await setDebtFundedAmount({
+    account: accountId,
+    month,
+    fundedAmount: newFunded,
+  });
+  return { released: take, fundedAmount: newFunded };
+}
+
+/**
+ * Apply later-cycle refund excess against prior months' leftover Funded
+ * (newest first). Returns total Funded cents released.
+ */
+export async function releaseFundedFromLaterCycleRefund({
+  accountId,
+  priorMonths,
+  refundExcess,
+}: {
+  accountId: AccountEntity['id'];
+  priorMonths: string[];
+  refundExcess: number;
+}): Promise<number> {
+  let remaining = Math.max(0, Math.round(refundExcess));
+  let releasedTotal = 0;
+  for (const month of [...priorMonths].reverse()) {
+    if (remaining <= 0) {
+      break;
+    }
+    const { released } = await applyDebtFundedRefundRelease({
+      accountId,
+      month,
+      refundExcess: remaining,
+    });
+    remaining -= released;
+    releasedTotal += released;
+  }
+  return releasedTotal;
 }
 
 /**
@@ -1450,6 +1523,8 @@ async function settleDebtAccrualNow(
 
   const runningByMonth = new Map<string, Map<string, number>>();
   const refundReleaseByMonth = new Map<string, Map<string, number>>();
+  /** Refund cents left after covering prior unfunded — frees leftover Funded. */
+  const fundedRefundExcessByMonth = new Map<string, Map<string, number>>();
   const fundedByMonth = new Map<string, Map<string, number>>();
 
   for (const month of months) {
@@ -1495,6 +1570,7 @@ async function settleDebtAccrualNow(
     const priorMonth = monthIndex > 0 ? months[monthIndex - 1] : null;
     const runningThisMonth = new Map<string, number>();
     const refundAgainstPriorByAccount = new Map<string, number>();
+    const fundedRefundExcessByAccount = new Map<string, number>();
     fundedByMonth.set(month, new Map(fundedByAccount));
 
     for (const accountId of debtIds) {
@@ -1533,6 +1609,11 @@ async function settleDebtAccrualNow(
         baseline,
         monthRefunds,
       );
+      // Anything beyond prior unfunded frees leftover Funded (not To Budget).
+      const refundExcessForFunded = Math.max(
+        0,
+        monthRefunds - refundAgainstPrior,
+      );
 
       runningThisMonth.set(
         accountId,
@@ -1542,13 +1623,52 @@ async function settleDebtAccrualNow(
         ),
       );
       refundAgainstPriorByAccount.set(accountId, refundAgainstPrior);
+      fundedRefundExcessByAccount.set(accountId, refundExcessForFunded);
     }
 
     runningByMonth.set(month, runningThisMonth);
     refundReleaseByMonth.set(month, refundAgainstPriorByAccount);
+    fundedRefundExcessByMonth.set(month, fundedRefundExcessByAccount);
   }
 
   const latestMonth = months[months.length - 1]!;
+
+  // Apply later-cycle refund excess against prior months' leftover Funded
+  // in memory (newest first) so a single Funded write stays race-free.
+  for (let i = 0; i < months.length; i++) {
+    const month = months[i]!;
+    const excesses = fundedRefundExcessByMonth.get(month);
+    if (!excesses) {
+      continue;
+    }
+    const priorMonths = months.slice(0, i);
+    if (priorMonths.length === 0) {
+      continue;
+    }
+    for (const [accountId, refundExcess] of excesses) {
+      let remaining = Math.max(0, refundExcess);
+      for (const prior of [...priorMonths].reverse()) {
+        if (remaining <= 0) {
+          break;
+        }
+        const fundedMap = fundedByMonth.get(prior);
+        if (!fundedMap) {
+          continue;
+        }
+        const funded = fundedMap.get(accountId) || 0;
+        const payments = sumDebtPaymentsForMonth(accountId, prior);
+        const fundedRemaining = Math.max(
+          0,
+          funded - Math.min(payments, funded),
+        );
+        const take = Math.min(remaining, fundedRemaining);
+        if (take > 0) {
+          fundedMap.set(accountId, funded - take);
+          remaining -= take;
+        }
+      }
+    }
+  }
 
   // Use a sync batch callback (no `await` inside). An async callback yields on
   // every `await` while `IS_BATCHING` is true, so unrelated writes like
@@ -1588,6 +1708,7 @@ async function settleDebtAccrualNow(
       if (funded) {
         for (const accountId of debtIds) {
           // Always write (including 0) so removing funded spend clears Funded.
+          // Amounts already reflect later-cycle Funded release adjustments.
           void setDebtFundedAmount({
             account: accountId,
             month,
