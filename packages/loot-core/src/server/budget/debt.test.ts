@@ -1656,11 +1656,11 @@ describe('payment Available Funded / Planned ledger', () => {
   });
 });
 
-describe('carryover partitioned coexistence', () => {
+describe('carryover Tweak A coexistence', () => {
   beforeEach(global.emptyDatabase());
   afterEach(global.emptyDatabase());
 
-  it('excludes debt-attributed overspend from carried leftover', async () => {
+  async function setupMixedOverspendBudget() {
     await db.insertCategoryGroup({
       id: 'income-group',
       name: 'Income',
@@ -1699,13 +1699,8 @@ describe('carryover partitioned coexistence', () => {
       month: '2024-01',
       amount: 10000,
     });
-    await setCategoryCarryover({
-      category: 'groceries',
-      startMonth: '2024-01',
-      flag: true,
-    });
 
-    // Checking overspend 50 + card overspend 50 (debt-attributed).
+    // Checking overspend 50 + card overspend 50 (debt-attributed unfunded).
     await db.insertTransaction({
       id: 't-check',
       date: '2024-01-05',
@@ -1720,6 +1715,15 @@ describe('carryover partitioned coexistence', () => {
       amount: -5000,
       category: 'groceries',
     });
+  }
+
+  it('Rollover on: carries full leftover including unfunded card overspend', async () => {
+    await setupMixedOverspendBudget();
+    await setCategoryCarryover({
+      category: 'groceries',
+      startMonth: '2024-01',
+      flag: true,
+    });
 
     sheet
       .get()
@@ -1733,10 +1737,31 @@ describe('carryover partitioned coexistence', () => {
     const febSheet = monthUtils.sheetForMonth('2024-02');
     // Jan leftover = 10000 - 20000 = -10000
     expect(sheet.getCellValue(janSheet, 'leftover-groceries')).toBe(-10000);
-    // Feb carry-in excludes the 5000 debt portion → -5000, with no Feb activity.
-    expect(sheet.getCellValue(febSheet, 'leftover-groceries')).toBe(-5000);
-    // Carryover on ⇒ last-month-overspent still skips the category.
+    // Tweak A: Feb carry-in keeps the full −10000 (including debt slice).
+    expect(sheet.getCellValue(febSheet, 'leftover-groceries')).toBe(-10000);
+    // Carryover on ⇒ last-month-overspent skips the category.
     expect(sheet.getCellValue(febSheet, 'last-month-overspent')).toBe(0);
+  });
+
+  it('Rollover off: negatives do not carry; unfunded debt still skips To Budget', async () => {
+    await setupMixedOverspendBudget();
+    // Carryover left off (default).
+
+    sheet
+      .get()
+      .recompute(`${monthUtils.sheetForMonth('2024-01')}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(5000);
+
+    const janSheet = monthUtils.sheetForMonth('2024-01');
+    const febSheet = monthUtils.sheetForMonth('2024-02');
+    expect(sheet.getCellValue(janSheet, 'leftover-groceries')).toBe(-10000);
+    // No rollover ⇒ Feb category leftover starts at 0 (no Feb activity).
+    expect(sheet.getCellValue(febSheet, 'leftover-groceries')).toBe(0);
+    // Tweak B: only non-debt overspend (−5000 checking) hits next To Budget.
+    expect(sheet.getCellValue(febSheet, 'last-month-overspent')).toBe(-5000);
   });
 });
 

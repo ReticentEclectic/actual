@@ -1,8 +1,8 @@
 /**
  * Clamp helpers, monthly `debt_history` snapshotting, accrual,
  * toggle-on seeding, payment Available (`debt_budgets`) sheet cells,
- * refund settlement, and partitioned carryover coexistence for the
- * first-class `tracked_debt` / unfunded-debt primitive.
+ * refund settlement, and category carry-in for the first-class
+ * `tracked_debt` / unfunded-debt primitive.
  *
  * Invariant: tracked debt is never negative and never exceeds the
  * account's owed balance (`max(0, -balance)`). Writers must apply this
@@ -17,8 +17,14 @@
  * Non-debt-account spend consumes category capacity first (waterfill);
  * the remainder attributable to debt-tracked accounts accrues. That
  * portion is excluded from envelope `last-month-overspent` so next-month
- * To Budget is not double-hit. (Partitioned Rollover strip is superseded
- * by Tweak A and will be inverted in a later phase.)
+ * To Budget is not double-hit.
+ *
+ * Carry-in / Tweak A (optional Rollover): when category Rollover is on,
+ * the full leftover (including overspend) carries into the next month
+ * on that category — debt tracking does **not** strip the unfunded
+ * slice from carry-in. When Rollover is off, negatives do not carry;
+ * the unfunded slice still becomes card unfunded debt and still does
+ * not debit next-month To Budget (Tweak B).
  *
  * Payment Available (account ledger, not a budget category):
  * - **Funded** (`funded_amount`): funded category spend on a debt-tracked
@@ -788,21 +794,21 @@ export function getCategoryAccountSpendForMonth(
 }
 
 /**
- * Carry-in for a category, excluding debt-attributed overspend when the
- * previous month used rollover. Prevents double-counting with `tracked_debt`.
+ * Category carry-in for the next month (Tweak A).
+ *
+ * - Rollover **on:** full previous leftover, including overspend
+ *   (“pay yourself back” in-category). Debt tracking must not strip
+ *   the unfunded card slice from this value.
+ * - Rollover **off:** envelope uses leftover-pos (negatives do not
+ *   carry); tracking carries 0. Unfunded card spend still accrues to
+ *   `tracked_debt` and is excluded from `last-month-overspent` (Tweak B).
  */
-export function carryInExcludingDebtOverspend({
-  categoryId,
-  prevMonth,
-  prevSheetName,
+export function categoryCarryIn({
   prevCarryover,
   prevLeftover,
   prevLeftoverPos = 0,
   budgetType,
 }: {
-  categoryId: string;
-  prevMonth: string;
-  prevSheetName: string;
   prevCarryover: unknown;
   prevLeftover: unknown;
   prevLeftoverPos?: unknown;
@@ -815,27 +821,34 @@ export function carryInExcludingDebtOverspend({
     return 0;
   }
 
-  const leftover = Number(prevLeftover) || 0;
-  if (leftover >= 0) {
-    return leftover;
-  }
+  return Number(prevLeftover) || 0;
+}
 
-  const prevBudgeted = number(
-    sheet.get().getCellValue(prevSheetName, `budget-${categoryId}`),
-  );
-  const prevSpent = number(
-    sheet.get().getCellValue(prevSheetName, `sum-amount-${categoryId}`),
-  );
-  // leftover = budgeted + spent + carryIn ⇒ invert for prior carry-in input.
-  const prevCarryInForDebt = leftover - prevBudgeted - prevSpent;
-  const debtExcluded = computeCategoryDebtExcludedOverspend(
-    categoryId,
-    prevMonth,
-    prevBudgeted,
-    prevCarryInForDebt,
-  );
-  // debtExcluded is positive cents; adding it softens the carried negative.
-  return leftover + debtExcluded;
+/**
+ * @deprecated Prefer {@link categoryCarryIn}. Kept as a named alias so
+ * older call sites / comments referring to the partitioned strip still
+ * resolve during the Tweak A cutover.
+ */
+export function carryInExcludingDebtOverspend({
+  prevCarryover,
+  prevLeftover,
+  prevLeftoverPos = 0,
+  budgetType,
+}: {
+  categoryId?: string;
+  prevMonth?: string;
+  prevSheetName?: string;
+  prevCarryover: unknown;
+  prevLeftover: unknown;
+  prevLeftoverPos?: unknown;
+  budgetType: string;
+}): number {
+  return categoryCarryIn({
+    prevCarryover,
+    prevLeftover,
+    prevLeftoverPos,
+    budgetType,
+  });
 }
 
 function readCarryIn(
@@ -850,13 +863,8 @@ function readCarryIn(
     sheet.get().getCellValue(prevSheetName, `leftover-${categoryId}`) ?? 0;
   const prevLeftoverPos =
     sheet.get().getCellValue(prevSheetName, `leftover-pos-${categoryId}`) ?? 0;
-  const raw = prevSheetName.replace(/^budget/, '');
-  const prevMonth = `${raw.slice(0, 4)}-${raw.slice(4)}`;
 
-  return carryInExcludingDebtOverspend({
-    categoryId,
-    prevMonth,
-    prevSheetName,
+  return categoryCarryIn({
     prevCarryover,
     prevLeftover,
     prevLeftoverPos,

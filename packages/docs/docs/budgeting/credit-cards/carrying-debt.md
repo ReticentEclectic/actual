@@ -17,11 +17,11 @@ Debt tracking lives on the credit card account itself.
    - **Seed from a debt category** when you already used a manual debt category (see [Migrating From Manual Debt Categories](#migrating-from-manual-debt-categories)).
    - **Set a starting amount** when you need to enter the current owed balance yourself (for example, after an opening balance that history cannot explain).
 
-Once tracking is on, the account shows **Tracked debt**, an optional **Minimum payment**, **Extra paid this cycle**, and a short **Recent debt history** list.
+Once tracking is on, the account shows **Unfunded debt**, **Payment Available**, an optional **Minimum payment**, **Extra paid this cycle**, and a short **Recent debt history** list.
 
 :::note
 
-Rollover Overspending is no longer needed for overspend that belongs to a debt-tracked card. Actual moves that portion into tracked debt instead of charging it against next month's Available funds a second time.
+**Rollover** is optional. When Rollover is on for a category, overspend carries into that category next month so you can “pay yourself back” there. Unfunded spend on a debt-tracked card still becomes **unfunded debt** on the account and does **not** reduce next month's To Budget a second time.
 
 :::
 
