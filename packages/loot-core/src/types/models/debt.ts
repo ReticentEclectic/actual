@@ -17,7 +17,7 @@ export type DebtHistoryEntity = {
  * - `funded_amount` (Funded): auto-moved from category Available on funded
  *   debt-tracked spend; To Budget net-neutral.
  * Payment Available = amount + funded_amount − debt payments (Funded first).
- * Legacy Debt Owed UI still reads/writes `amount` during soft-deprecation.
+ * Budget **Card payments** UI reads/writes Planned (`amount`).
  */
 export type DebtBudgetEntity = {
   id: string;

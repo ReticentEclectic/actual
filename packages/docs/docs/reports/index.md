@@ -52,7 +52,7 @@ Stacked mode is harder to interpret when mixing positive-balance and negative-ba
 
 ## Debt History Graph
 
-Debt history shows total **tracked debt** over time for accounts with debt tracking enabled. Add the widget from the Reports dashboard. It uses monthly debt snapshots, not category spend, so it stays separate from spending reports. See [Carrying Debt](../budgeting/credit-cards/carrying-debt.md) for how to enable debt tracking.
+Debt history shows total **Unfunded debt** over time for accounts with debt tracking enabled. Add the widget from the Reports dashboard. It uses monthly debt snapshots, not category spend, so it stays separate from spending reports. See [Carrying Debt](../budgeting/credit-cards/carrying-debt.md) for how debt tracking, Payment Available, and Card payments work.
 
 ## Spending Analysis
 
