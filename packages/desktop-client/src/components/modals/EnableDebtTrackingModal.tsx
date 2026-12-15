@@ -176,7 +176,9 @@ export function EnableDebtTrackingModal({
       </Paragraph>
       <Paragraph style={{ margin: 0, color: theme.pageTextLight }}>
         <Trans>
-          Rollover Overspending is no longer needed for overspend on this card.
+          Optional: turn on Rollover for a category to keep overspend in that
+          category next month. Unfunded card spend still becomes unfunded debt
+          and does not hit next month's To Budget.
         </Trans>
       </Paragraph>
       <View style={{ gap: spacing.sm }}>

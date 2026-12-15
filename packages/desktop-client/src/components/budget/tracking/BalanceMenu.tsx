@@ -45,7 +45,7 @@ export function useBalanceMenu({
         ? t('Remove overspending rollover')
         : hasDebtTracking
           ? t(
-              'Rollover overspending (card overspend uses debt tracking instead)',
+              'Rollover overspending (keep overspend in this category; unfunded card debt is separate)',
             )
           : t('Rollover overspending'),
     },

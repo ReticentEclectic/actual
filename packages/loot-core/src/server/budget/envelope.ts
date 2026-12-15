@@ -6,10 +6,7 @@ import * as monthUtils from '#shared/months';
 import { safeNumber } from '#shared/util';
 
 import { createCategory as createCategoryFromBase } from './base';
-import {
-  carryInExcludingDebtOverspend,
-  computeCategoryDebtExcludedOverspend,
-} from './debt';
+import { categoryCarryIn, computeCategoryDebtExcludedOverspend } from './debt';
 import { flatten2, number, sumAmounts, unflatten2 } from './util';
 
 function getBlankSheet(months) {
@@ -59,12 +56,7 @@ export function createCategory(cat, sheetName, prevSheetName) {
         `${prevSheetName}!leftover-pos-${cat.id}`,
       ],
       run: (budgeted, spent, prevCarryover, prevLeftover, prevLeftoverPos) => {
-        const rawPrev = prevSheetName.replace(/^budget/, '');
-        const prevMonth = `${rawPrev.slice(0, 4)}-${rawPrev.slice(4)}`;
-        const carryIn = carryInExcludingDebtOverspend({
-          categoryId: cat.id,
-          prevMonth,
-          prevSheetName,
+        const carryIn = categoryCarryIn({
           prevCarryover,
           prevLeftover,
           prevLeftoverPos,
