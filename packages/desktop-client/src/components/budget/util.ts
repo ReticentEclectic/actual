@@ -42,8 +42,10 @@ export type DebtOwedGroup = {
 };
 
 /**
- * On-budget, open accounts with debt tracking and positive tracked debt.
- * These drive Debt Owed group visibility.
+ * On-budget, open accounts with debt tracking and positive unfunded debt
+ * (`tracked_debt`). These drive Debt Owed group visibility during
+ * soft-deprecation — Funded payment Available is separate and must not
+ * require a matching Debt Owed assign.
  */
 export function getDebtOwedAccounts(
   accounts: AccountEntity[] | undefined | null,

@@ -54,8 +54,10 @@ export type Spreadsheets = {
     goal: number;
     'long-goal': number;
     'debt-budget': number;
+    'debt-funded': number;
     'debt-sum-amount': number;
     'debt-leftover': number;
+    'debt-payment-available': number;
     'debt-group-budget': number;
     'debt-group-sum-amount': number;
     'debt-group-leftover': number;
@@ -83,8 +85,10 @@ export type Spreadsheets = {
     goal: number;
     'long-goal': number;
     'debt-budget': number;
+    'debt-funded': number;
     'debt-sum-amount': number;
     'debt-leftover': number;
+    'debt-payment-available': number;
     'debt-group-budget': number;
     'debt-group-sum-amount': number;
     'debt-group-leftover': number;

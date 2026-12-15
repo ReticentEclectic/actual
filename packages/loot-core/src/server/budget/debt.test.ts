@@ -17,10 +17,13 @@ import {
   enableDebtTrackingFromHistory,
   getDebtAccountMeta,
   getDebtBudget,
+  getDebtFundedAmount,
   getDebtHistory,
   getExtraPaidThisCycle,
   getFirstTransactionMonth,
   getOpeningBalanceAmount,
+  getPaymentAvailableBalances,
+  getSuggestedPlannedAssign,
   laterCycleRefundAgainstPrior,
   maxTrackedDebtForBalance,
   seedDebtFromOpeningBalance,
@@ -29,8 +32,6 @@ import {
   setDebtMinimumPayment,
   settleDebtAccrual,
   setTrackedDebt,
-  getDebtFundedAmount,
-  getPaymentAvailableBalances,
   toDbMonth,
   upsertDebtHistory,
 } from './debt';
@@ -1368,9 +1369,7 @@ describe('payment Available Funded / Planned ledger', () => {
       amount: -8000,
       category: 'groceries',
     });
-    sheet
-      .get()
-      .recompute(`${janSheet}!sum-amount-groceries`);
+    sheet.get().recompute(`${janSheet}!sum-amount-groceries`);
     await settleDebtAccrual(['2024-01', '2024-02']);
     await sheet.waitOnSpreadsheet();
 
@@ -1379,7 +1378,11 @@ describe('payment Available Funded / Planned ledger', () => {
     );
     expect(getDebtBudget({ account: 'card', month: '2024-01' })).toBe(0);
     expect(sheet.getCellValue(janSheet, 'debt-funded-card')).toBe(8000);
-    expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(8000);
+    // Debt Owed leftover excludes Funded (no double-count with Planned UI).
+    expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(0);
+    expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
+      8000,
+    );
     // Funded auto-move must not claim To Budget (unlike Planned / Debt Owed).
     expect(sheet.getCellValue(janSheet, 'to-budget')).toBe(toBudgetBefore);
     expect((await db.getAccount('card'))?.tracked_debt).toBe(0);
@@ -1418,9 +1421,7 @@ describe('payment Available Funded / Planned ledger', () => {
       amount: -8000,
       category: 'groceries',
     });
-    sheet
-      .get()
-      .recompute(`${janSheet}!sum-amount-groceries`);
+    sheet.get().recompute(`${janSheet}!sum-amount-groceries`);
     await settleDebtAccrual(['2024-01', '2024-02']);
     await sheet.waitOnSpreadsheet();
 
@@ -1469,7 +1470,10 @@ describe('payment Available Funded / Planned ledger', () => {
     expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
       6500,
     );
-    expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(6500);
+    expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(0);
+    expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
+      6500,
+    );
   });
 
   it('debt payment spends payment Available preferring Funded first', async () => {
@@ -1533,7 +1537,11 @@ describe('payment Available Funded / Planned ledger', () => {
       fundedRemaining: 0,
       plannedRemaining: 3000,
     });
+    // Debt Owed Balance = Planned remaining; payment Available = full ledger.
     expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(3000);
+    expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
+      3000,
+    );
   });
 
   it('Planned assign still consumes To Budget; Funded does not double-count', async () => {
@@ -1583,7 +1591,68 @@ describe('payment Available Funded / Planned ledger', () => {
     expect(sheet.getCellValue(janSheet, 'debt-funded-card')).toBe(6000);
     expect(sheet.getCellValue(janSheet, 'debt-group-budget')).toBe(2500);
     expect(sheet.getCellValue(janSheet, 'to-budget')).toBe(7500);
-    expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(8500);
+    // Debt Owed leftover is Planned-only; payment Available includes Funded.
+    expect(sheet.getCellValue(janSheet, 'debt-leftover-card')).toBe(2500);
+    expect(sheet.getCellValue(janSheet, 'debt-payment-available-card')).toBe(
+      8500,
+    );
+  });
+
+  it('suggested Planned assign is unfunded debt, not Funded spend', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-08',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+    const janSheet = monthUtils.sheetForMonth('2024-01');
+    sheet.get().recompute(`${janSheet}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01']);
+    await sheet.waitOnSpreadsheet();
+
+    // Funded 10000 + unfunded 5000.
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      10000,
+    );
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(5000);
+    expect(getSuggestedPlannedAssign('card')).toBe(5000);
+  });
+
+  it('Tweak B: unfunded overspend stays out of last-month-overspent with Funded path live', async () => {
+    await setupEnvelopeBudget();
+
+    await setBudget({
+      category: 'groceries',
+      month: '2024-01',
+      amount: 10000,
+    });
+    await db.insertTransaction({
+      id: 't-card',
+      date: '2024-01-08',
+      account: 'card',
+      amount: -15000,
+      category: 'groceries',
+    });
+    const janSheet = monthUtils.sheetForMonth('2024-01');
+    const febSheet = monthUtils.sheetForMonth('2024-02');
+    sheet.get().recompute(`${janSheet}!sum-amount-groceries`);
+    await settleDebtAccrual(['2024-01', '2024-02']);
+    await sheet.waitOnSpreadsheet();
+
+    expect((await db.getAccount('card'))?.tracked_debt).toBe(5000);
+    expect(getDebtFundedAmount({ account: 'card', month: '2024-01' })).toBe(
+      10000,
+    );
+    // Debt-attributed overspend must not debit next To Budget (Tweak B).
+    expect(sheet.getCellValue(febSheet, 'last-month-overspent')).toBe(0);
   });
 });
 

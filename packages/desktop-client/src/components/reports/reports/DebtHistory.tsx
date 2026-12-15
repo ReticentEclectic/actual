@@ -277,7 +277,7 @@ function DebtHistoryInner({ widget }: DebtHistoryInnerProps) {
           <View style={{ flex: 1 }}>
             <Paragraph style={{ ...styles.mediumText, margin: 0 }}>
               <Trans>
-                Total tracked debt across debt-tracking accounts over time.
+                Total unfunded debt across debt-tracking accounts over time.
                 Spend stays in its original categories — this chart only shows
                 the debt balance snapshots.
               </Trans>

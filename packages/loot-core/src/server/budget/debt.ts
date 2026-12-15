@@ -11,13 +11,14 @@
  * History: on any `tracked_debt` mutation, upsert a synced
  * `debt_history` row for that month (id = `{YYYYMM}-{accountId}`).
  *
- * Accrual: unfunded expense spend on debt-tracked on-budget accounts
- * increases `tracked_debt` without changing transaction categories.
+ * Accrual / Tweak B (unfunded debt): unfunded expense spend on
+ * debt-tracked on-budget accounts increases `tracked_debt` (UX:
+ * **Unfunded debt**) without changing transaction categories.
  * Non-debt-account spend consumes category capacity first (waterfill);
  * the remainder attributable to debt-tracked accounts accrues. That
- * portion is excluded from envelope `last-month-overspent` so Available
- * is not double-hit. When category carryover is on, the same debt
- * portion is excluded from the carried leftover (partitioned coexistence).
+ * portion is excluded from envelope `last-month-overspent` so next-month
+ * To Budget is not double-hit. (Partitioned Rollover strip is superseded
+ * by Tweak A and will be inverted in a later phase.)
  *
  * Payment Available (account ledger, not a budget category):
  * - **Funded** (`funded_amount`): funded category spend on a debt-tracked
@@ -180,11 +181,32 @@ export function getPaymentAvailableBalances({
 }
 
 /**
+ * Suggested Planned assign for the budget screen: current **Unfunded
+ * debt** (`tracked_debt`). Funded payment Available already covers
+ * funded card spend — do not re-assign that slice via Debt Owed /
+ * Planned (soft-deprecation double-count guard).
+ */
+export function getSuggestedPlannedAssign(
+  accountId: AccountEntity['id'],
+): number {
+  const account = db.firstSync<Pick<db.DbAccount, 'tracked_debt'>>(
+    `SELECT tracked_debt FROM accounts WHERE id = ?`,
+    [accountId],
+  );
+  return Math.max(0, account?.tracked_debt ?? 0);
+}
+
+/**
  * Upsert Planned payment Available for an account/month (To Budget–
  * consuming). **Budget-screen assignment** — not account-view budgeting.
  * Writes sync via normal LWW cell messages; the sheet mirrors via
  * `handleDebtBudgetChange`. Hook for budget-side Planned / paydown
  * assigns (legacy Debt Owed UI still calls this).
+ *
+ * Soft-deprecation: Planned is for **unfunded** paydown. Funded spend
+ * already sits in `funded_amount` and must not also be assigned here
+ * (see {@link getSuggestedPlannedAssign}). Amounts above unfunded debt
+ * are allowed (extra principal) but are not needed to cover Funded.
  */
 export function setDebtBudget({
   account,
@@ -399,7 +421,10 @@ export function getDebtTrackedAccountIds(): string[] {
  * `debt-budget-*` (Planned, static — in total-budgeted),
  * `debt-funded-*` (Funded, static — NOT in total-budgeted),
  * `debt-sum-amount-*` (debt payments, expense sign),
- * and `debt-leftover-*` (Planned + Funded + spent = payment Available).
+ * `debt-leftover-*` (Planned remaining after Funded-first payments —
+ *   Debt Owed Balance; excludes Funded so Funded spend is not double-
+ *   counted as a Debt Owed leftover),
+ * `debt-payment-available-*` (Planned + Funded − payments).
  */
 export function createDebtAccountCells(
   accountId: AccountEntity['id'],
@@ -435,8 +460,24 @@ export function createDebtAccountCells(
     },
   });
 
-  // Payment Available = Planned + Funded − payments (spent is negative).
+  // Debt Owed Balance = Planned remaining after payments draw Funded first.
+  // Funded must not inflate this cell (soft-deprecation double-count guard).
   sheet.get().createDynamic(sheetName, `debt-leftover-${accountId}`, {
+    initialValue: 0,
+    dependencies: [
+      `debt-budget-${accountId}`,
+      `debt-funded-${accountId}`,
+      `debt-sum-amount-${accountId}`,
+    ],
+    run: (planned: unknown, funded: unknown, spent: unknown) => {
+      const payments = -number(spent);
+      const fromPlanned = Math.max(0, payments - number(funded));
+      return safeNumber(number(planned) - fromPlanned);
+    },
+  });
+
+  // True payment Available ledger (account surface / pay CTAs).
+  sheet.get().createDynamic(sheetName, `debt-payment-available-${accountId}`, {
     initialValue: 0,
     dependencies: [
       `debt-budget-${accountId}`,

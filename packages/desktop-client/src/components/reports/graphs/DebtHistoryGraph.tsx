@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { useTranslation, Trans } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
 import type { CSSProperties } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
@@ -52,7 +52,7 @@ function CustomTooltip({ active, payload }: CustomTooltipProps) {
           <strong>{point.label}</strong>
         </div>
         <div>
-          {<Trans>Tracked debt:</Trans>}{' '}
+          <Trans>Unfunded debt:</Trans>{' '}
           <FinancialText>{format(point.amount, 'financial')}</FinancialText>
         </div>
       </div>

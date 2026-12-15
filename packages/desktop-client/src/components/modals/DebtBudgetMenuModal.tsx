@@ -89,7 +89,7 @@ export function DebtBudgetMenuModal({
             }}
           >
             {t(
-              'Intended payment for {{month}} toward tracked debt on this account.',
+              'Planned payment for {{month}} toward unfunded debt. Funded card spend already moves into Payment Available — do not re-assign that amount here.',
               { month },
             )}
           </Text>

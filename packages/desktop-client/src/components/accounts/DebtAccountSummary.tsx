@@ -56,17 +56,34 @@ function DebtAccountSummaryInner({
     budgetType === 'tracking'
       ? trackingBudget.debtBudgeted(account.id)
       : envelopeBudget.debtBudgeted(account.id);
+  const fundedBinding: Binding<BudgetSheet, 'debt-funded'> =
+    budgetType === 'tracking'
+      ? trackingBudget.debtFunded(account.id)
+      : envelopeBudget.debtFunded(account.id);
   const spentBinding: Binding<BudgetSheet, 'debt-sum-amount'> =
     budgetType === 'tracking'
       ? trackingBudget.debtSumAmount(account.id)
       : envelopeBudget.debtSumAmount(account.id);
+  const paymentAvailableBinding: Binding<
+    BudgetSheet,
+    'debt-payment-available'
+  > =
+    budgetType === 'tracking'
+      ? trackingBudget.debtPaymentAvailable(account.id)
+      : envelopeBudget.debtPaymentAvailable(account.id);
 
   const budgeted =
     useSheetValue<BudgetSheet, 'debt-budget'>(budgetedBinding) ?? 0;
+  const funded = useSheetValue<BudgetSheet, 'debt-funded'>(fundedBinding) ?? 0;
   const spentExpenseSign =
     useSheetValue<BudgetSheet, 'debt-sum-amount'>(spentBinding) ?? 0;
+  const paymentAvailable =
+    useSheetValue<BudgetSheet, 'debt-payment-available'>(
+      paymentAvailableBinding,
+    ) ?? 0;
   const payments = Math.max(0, -spentExpenseSign);
-  const extraPaid = Math.max(0, payments - budgeted);
+  // Extra beyond Funded + Planned payment Available (Funded first).
+  const extraPaid = Math.max(0, payments - funded - budgeted);
 
   useEffect(() => {
     const metaQuery = q('debt_account_meta')
@@ -105,7 +122,7 @@ function DebtAccountSummaryInner({
     [account.id, currentMonth],
   );
 
-  const trackedDebt = account.tracked_debt ?? 0;
+  const unfundedDebt = account.tracked_debt ?? 0;
   const minimumPayment = meta?.minimum_payment ?? null;
   const recentHistory = history.slice(-6).reverse();
 
@@ -140,10 +157,17 @@ function DebtAccountSummaryInner({
         }}
       >
         <DebtStat
-          label={t('Tracked debt')}
-          value={trackedDebt}
+          label={t('Unfunded debt')}
+          value={unfundedDebt}
           format={format}
         />
+        <DebtStat
+          label={t('Payment Available')}
+          value={paymentAvailable}
+          format={format}
+        />
+        <DebtStat label={t('Funded')} value={funded} format={format} />
+        <DebtStat label={t('Planned')} value={budgeted} format={format} />
         <View style={{ gap: 2, minWidth: 120 }}>
           <Text style={{ ...styles.smallText, color: theme.pageTextLight }}>
             <Trans>Minimum payment</Trans>
