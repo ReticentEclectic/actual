@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { Card } from '@actual-app/components/card';
@@ -21,6 +21,7 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { CellValue } from '#components/spreadsheet/CellValue';
 import { useAccounts } from '#hooks/useAccounts';
 import { useFormat } from '#hooks/useFormat';
+import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useUndo } from '#hooks/useUndo';
@@ -321,7 +322,10 @@ export function DebtOwedGroup({
   const { t } = useTranslation();
   const { data: accounts = [] } = useAccounts();
   const [budgetType = 'envelope'] = useSyncedPref('budgetType');
-  const group = buildDebtOwedGroup(accounts);
+  const [showLegacyDebtOwed = false] = useLocalPref(
+    'budget.showLegacyDebtOwed',
+  );
+  const group = showLegacyDebtOwed ? buildDebtOwedGroup(accounts) : null;
 
   const sidebarColumnWidth = getColumnWidth({
     show3Columns,
@@ -366,8 +370,8 @@ export function DebtOwedGroup({
           variant="bare"
           aria-label={
             collapsed
-              ? t('Expand Debt Owed group')
-              : t('Collapse Debt Owed group')
+              ? t('Expand {{group}} group', { group: group.name })
+              : t('Collapse {{group}} group', { group: group.name })
           }
           onPress={() => onToggleCollapse(DEBT_OWED_GROUP_ID)}
           style={{ padding: 3, marginRight: 2 }}
@@ -388,7 +392,7 @@ export function DebtOwedGroup({
             width: sidebarColumnWidth,
           }}
         >
-          <Trans>Debt Owed</Trans>
+          {group.name}
         </Text>
         <View style={{ flex: 1 }} />
         <View

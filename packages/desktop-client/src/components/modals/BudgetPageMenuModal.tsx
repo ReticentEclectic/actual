@@ -13,10 +13,14 @@ type BudgetPageMenuModalProps = Extract<
 export function BudgetPageMenuModal({
   onAddCategoryGroup,
   onToggleHiddenCategories,
+  onToggleLegacyDebtOwed,
   onSwitchBudgetFile,
 }: BudgetPageMenuModalProps) {
   const { t } = useTranslation();
   const [showHiddenCategories] = useLocalPref('budget.showHiddenCategories');
+  const [showLegacyDebtOwed = false] = useLocalPref(
+    'budget.showLegacyDebtOwed',
+  );
 
   return (
     <MobileSheet name="budget-page-menu" title={t('Budget')}>
@@ -33,6 +37,14 @@ export function BudgetPageMenuModal({
                 : t('Show hidden categories')
             }
             onPress={onToggleHiddenCategories}
+          />
+          <MobileSheetRow
+            label={
+              showLegacyDebtOwed
+                ? t('Hide legacy Debt Owed')
+                : t('Show legacy Debt Owed')
+            }
+            onPress={onToggleLegacyDebtOwed}
           />
           <MobileSheetRow
             label={t('Switch budget file')}

@@ -25,38 +25,38 @@ Once tracking is on, the account shows **Unfunded debt**, **Payment Available**,
 
 :::
 
-## Budget Payments in Debt Owed
+## Paying Down Unfunded Debt
 
-When an account has tracked debt, a **Debt Owed** group appears on the budget. Each debt-tracked card with a balance gets a leaf in that group.
+Funded card spend already moves into **Payment Available** on the account (To Budget stays the same). For **unfunded debt** and extra principal:
 
-1. Each month, budget at least the statement minimum payment to that card's Debt Owed row.
-2. After necessary expense categories are funded, add extra to the card you want to pay down first (usually the highest interest rate).
-3. In Envelope budgeting, money assigned to Debt Owed comes from **To Budget**, just like any other expense category.
+1. Check **Unfunded debt** and **Payment Available** on the credit card account.
+2. Assign **Planned** payment dollars on the **budget** screen (from To Budget). The legacy **Debt Owed** group is hidden by default; enable **Show legacy Debt Owed** from the budget menu only if you still need that recovery UI while it is soft-deprecated.
+3. Pay the card from the account (pay CTAs / debt-payment transfer). Paying spends Payment Available (Funded first, then Planned).
 
-Debt Owed is not a real category. It only holds payment intent, so it does not appear in category reports.
+The account is for balances and pay actions — not for budgeting money.
 
 ## Categorize New Purchases Normally
 
 Keep categorizing new purchases to their real categories — Groceries, Clothing, Transit, and so on — as long as those categories have available funds.
 
-- Funded card spend stays in the category and does not increase tracked debt.
-- Unfunded card spend increases **Tracked debt** for that account. The purchase category does not change.
-- Interest and fees on the card also increase tracked debt when they are not covered by budgeted funds.
+- Funded card spend stays in the category, fills **Payment Available (Funded)**, and does not increase unfunded debt.
+- Unfunded card spend increases **Unfunded debt** for that account. The purchase category does not change.
+- Interest and fees on the card also increase unfunded debt when they are not covered by budgeted funds.
 
 This is the main improvement over the older manual approach: your spending reports stay honest while debt is tracked separately.
 
 ## Make a Debt Payment
 
-1. Budget the payment amount in the card's Debt Owed row (if you have not already).
+1. Confirm **Payment Available** on the account covers what you intend to pay (assign Planned on the budget first if you need extra principal).
 2. Transfer that amount from your checking (or other funding) account to the credit card.
 3. Mark the transfer as a **Debt payment** when prompted, or with the debt-payment action on the transfer.
 
-A debt payment reduces **Tracked debt** (down to zero) and brings the card balance closer to zero. Same-budget transfers stay categoryless, as other on-budget transfers do.
+A debt payment spends **Payment Available** (Funded first) and reduces **Unfunded debt** (down to zero) as appropriate. Same-budget transfers stay categoryless, as other on-budget transfers do.
 
 ## Refunds
 
 - A refund in the **same month** as the original spend re-runs that month's debt math, so tracked debt usually drops automatically.
-- A refund in a **later month**, after you already budgeted payment money in Debt Owed, reduces tracked debt and returns the freed Debt Owed dollars to **To Budget** (Envelope) or unassigns them (Tracking).
+- A refund in a **later month**, after you already assigned Planned payment money, reduces unfunded debt and can release freed Planned dollars to **To Budget** (Envelope) or unassign them (Tracking).
 
 ## Track Progress Over Time
 
@@ -72,8 +72,8 @@ If you already followed the older "Credit Card Debt" category workaround:
 1. Enable debt tracking on the card and choose **Seed from a debt category**.
 2. Pick the category that held the outstanding debt balance.
 3. Actual sets tracked debt from that category's current balance. Historical transaction categories are left alone.
-4. Stop budgeting into the old debt category. Hide or delete it once you are comfortable with Debt Owed.
-5. Turn off Rollover Overspending on that old category if it is still enabled.
+4. Stop budgeting into the old debt category. Hide or delete it once you are comfortable with account **Unfunded debt** / **Payment Available**.
+5. Rollover on categories remains optional (keep overspend in-category if you want).
 
 ## Manual Debt Categories (Legacy Workaround)
 

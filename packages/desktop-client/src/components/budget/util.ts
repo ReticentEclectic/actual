@@ -62,7 +62,12 @@ export function getDebtOwedAccounts(
   );
 }
 
-/** Build the client-only Debt Owed group from debt-tracked accounts. */
+/**
+ * Build the client-only Debt Owed group from debt-tracked accounts.
+ * Soft-deprecated as the primary paydown surface — callers should only
+ * inject this when `budget.showLegacyDebtOwed` is enabled. Engine /
+ * sheet wiring stays intact for Funded/Planned payment Available.
+ */
 export function buildDebtOwedGroup(
   accounts: AccountEntity[],
 ): DebtOwedGroup | null {
@@ -73,7 +78,7 @@ export function buildDebtOwedGroup(
 
   return {
     id: DEBT_OWED_GROUP_ID,
-    name: t('Debt Owed'),
+    name: t('Debt Owed (legacy)'),
     categories: debtAccounts.map(account => ({
       id: account.id,
       name: account.name,
