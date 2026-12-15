@@ -9,7 +9,7 @@ import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
 
 import { makeAmountGrey } from '#components/budget/util';
-import type { DebtOwedGroup, DebtOwedLeaf } from '#components/budget/util';
+import type { CardPaymentGroup, CardPaymentLeaf } from '#components/budget/util';
 import { CellValue, CellValueText } from '#components/spreadsheet/CellValue';
 import { Field, Row, SheetCell } from '#components/table';
 import { useFormat } from '#hooks/useFormat';
@@ -23,24 +23,24 @@ import { RenderMonths } from './RenderMonths';
 
 type BudgetSheet = 'envelope-budget' | 'tracking-budget';
 
-type DebtOwedCategoryProps = {
-  leaf: DebtOwedLeaf;
-  group: DebtOwedGroup;
+type CardPaymentCategoryProps = {
+  leaf: CardPaymentLeaf;
+  group: CardPaymentGroup;
   editingCell: { id: string; cell: string } | null;
   collapsed: boolean;
-  onEditMonth: (id: DebtOwedLeaf['id'], month: string) => void;
-  onToggleCollapse: (id: DebtOwedGroup['id']) => void;
+  onEditMonth: (id: CardPaymentLeaf['id'], month: string) => void;
+  onToggleCollapse: (id: CardPaymentGroup['id']) => void;
   onBudgetAction: (month: string, action: string, arg: unknown) => void;
 };
 
-export function DebtOwedGroupHeader({
+export function CardPaymentGroupHeader({
   group,
   collapsed,
   onToggleCollapse,
 }: {
-  group: DebtOwedGroup;
+  group: CardPaymentGroup;
   collapsed: boolean;
-  onToggleCollapse: (id: DebtOwedGroup['id']) => void;
+  onToggleCollapse: (id: CardPaymentGroup['id']) => void;
 }) {
   const { t } = useTranslation();
   const [categoryExpandedStatePref] = useGlobalPref('categoryExpandedState');
@@ -189,17 +189,17 @@ export function DebtOwedGroupHeader({
   );
 }
 
-function DebtOwedCategoryMonth({
+function CardPaymentCategoryMonth({
   leaf,
   month,
   editing,
   onEdit,
   onBudgetAction,
 }: {
-  leaf: DebtOwedLeaf;
+  leaf: CardPaymentLeaf;
   month: string;
   editing: boolean;
-  onEdit: (id: DebtOwedLeaf['id'] | null, month?: string) => void;
+  onEdit: (id: CardPaymentLeaf['id'] | null, month?: string) => void;
   onBudgetAction: (month: string, action: string, arg: unknown) => void;
 }) {
   const format = useFormat();
@@ -225,7 +225,7 @@ function DebtOwedCategoryMonth({
         flexDirection: 'row',
         backgroundColor: theme.budgetCurrentMonth,
       }}
-      data-testid="debt-owed-month"
+      data-testid="card-payment-month"
     >
       <SheetCell<BudgetSheet, 'debt-budget'>
         name="budget"
@@ -304,12 +304,12 @@ function DebtOwedCategoryMonth({
   );
 }
 
-export function DebtOwedCategory({
+export function CardPaymentCategory({
   leaf,
   editingCell,
   onEditMonth,
   onBudgetAction,
-}: DebtOwedCategoryProps) {
+}: CardPaymentCategoryProps) {
   const navigate = useNavigate();
   const [categoryExpandedStatePref] = useGlobalPref('categoryExpandedState');
   const categoryExpandedState = categoryExpandedStatePref ?? 0;
@@ -318,7 +318,7 @@ export function DebtOwedCategory({
     <Row
       collapsed
       style={{ backgroundColor: theme.budgetCurrentMonth }}
-      data-testid={`debt-owed-${leaf.id}`}
+      data-testid={`card-payment-${leaf.id}`}
     >
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <View
@@ -344,7 +344,7 @@ export function DebtOwedCategory({
 
         <RenderMonths>
           {({ month }) => (
-            <DebtOwedCategoryMonth
+            <CardPaymentCategoryMonth
               leaf={leaf}
               month={month}
               editing={

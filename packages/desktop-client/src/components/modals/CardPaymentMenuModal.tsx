@@ -20,17 +20,17 @@ import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
 type BudgetSheet = 'envelope-budget' | 'tracking-budget';
 
-type DebtBudgetMenuModalProps = Extract<
+type CardPaymentMenuModalProps = Extract<
   ModalType,
-  { name: 'debt-budget-menu' }
+  { name: 'card-payment-menu' }
 >['options'];
 
-export function DebtBudgetMenuModal({
+export function CardPaymentMenuModal({
   accountId,
   accountName,
   month,
   onUpdateBudget,
-}: DebtBudgetMenuModalProps) {
+}: CardPaymentMenuModalProps) {
   const { t } = useTranslation();
   const [budgetType = 'envelope'] = useSyncedPref('budgetType');
   const isMobileCalculatorEnabled = useFeatureFlag('mobileCalculator');
@@ -44,7 +44,7 @@ export function DebtBudgetMenuModal({
 
   return (
     <MobileSheet
-      name="debt-budget-menu"
+      name="card-payment-menu"
       title={accountName}
       wrapperStyle={{
         paddingBottom: isCalculatorOpen ? CALCULATOR_KEYBOARD_HEIGHT : 0,
@@ -74,7 +74,7 @@ export function DebtBudgetMenuModal({
             onChange={amount => onUpdateBudget(amountToInteger(amount))}
             onFocus={() => setIsCalculatorOpen(isMobileCalculatorEnabled)}
             onBlur={() => setIsCalculatorOpen(false)}
-            data-testid="debt-budget-amount"
+            data-testid="card-payment-amount"
             variant="large"
             aria-label={t('Budgeted amount for {{accountName}}', {
               accountName,

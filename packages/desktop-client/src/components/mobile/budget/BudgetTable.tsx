@@ -31,7 +31,7 @@ import { useSyncedPref } from '#hooks/useSyncedPref';
 import type { Binding } from '#spreadsheet';
 import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
-import { DebtOwedGroup } from './DebtOwedGroup';
+import { CardPaymentGroup } from './CardPaymentGroup';
 import { ExpenseGroupList } from './ExpenseGroupList';
 import { IncomeGroup } from './IncomeGroup';
 
@@ -311,7 +311,7 @@ function BudgetGroups({
         onToggleCollapse={onToggleCollapse}
       />
 
-      <DebtOwedGroup
+      <CardPaymentGroup
         month={month}
         onBudgetAction={onBudgetAction}
         showBudgetedColumn={showBudgetedColumn}

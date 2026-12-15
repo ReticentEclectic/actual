@@ -12,11 +12,11 @@ import { View } from '@actual-app/components/view';
 import { AutoTextSize } from 'auto-text-size';
 
 import {
-  buildDebtOwedGroup,
-  DEBT_OWED_GROUP_ID,
+  buildCardPaymentGroup,
+  CARD_PAYMENTS_GROUP_ID,
   makeAmountGrey,
 } from '#components/budget/util';
-import type { DebtOwedLeaf } from '#components/budget/util';
+import type { CardPaymentLeaf } from '#components/budget/util';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { CellValue } from '#components/spreadsheet/CellValue';
 import { useAccounts } from '#hooks/useAccounts';
@@ -31,7 +31,7 @@ import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
 import { getColumnWidth, PILL_STYLE, ROW_HEIGHT } from './BudgetTable';
 
-type DebtOwedGroupProps = {
+type CardPaymentGroupProps = {
   month: string;
   onBudgetAction: (month: string, action: string, args: unknown) => void;
   showBudgetedColumn: boolean;
@@ -92,14 +92,14 @@ function DebtAmount({
   );
 }
 
-function DebtBudgetButton({
+function CardPaymentBudgetButton({
   leaf,
   month,
   onBudgetAction,
   show3Columns,
   showBudgetedColumn,
 }: {
-  leaf: DebtOwedLeaf;
+  leaf: CardPaymentLeaf;
   month: string;
   onBudgetAction: (month: string, action: string, args: unknown) => void;
   show3Columns: boolean;
@@ -121,7 +121,7 @@ function DebtBudgetButton({
     dispatch(
       pushModal({
         modal: {
-          name: 'debt-budget-menu',
+          name: 'card-payment-menu',
           options: {
             accountId: leaf.id,
             accountName: leaf.name,
@@ -206,14 +206,14 @@ function DebtBudgetButton({
   );
 }
 
-function DebtOwedLeafRow({
+function CardPaymentLeafRow({
   leaf,
   month,
   onBudgetAction,
   show3Columns,
   showBudgetedColumn,
 }: {
-  leaf: DebtOwedLeaf;
+  leaf: CardPaymentLeaf;
   month: string;
   onBudgetAction: (month: string, action: string, args: unknown) => void;
   show3Columns: boolean;
@@ -248,7 +248,7 @@ function DebtOwedLeafRow({
         paddingRight: 8,
         backgroundColor: theme.tableBackground,
       }}
-      data-testid={`debt-owed-${leaf.id}`}
+      data-testid={`card-payment-${leaf.id}`}
     >
       <View style={{ flex: 1, justifyContent: 'center' }}>
         <Button
@@ -280,7 +280,7 @@ function DebtOwedLeafRow({
           </View>
         </Button>
       </View>
-      <DebtBudgetButton
+      <CardPaymentBudgetButton
         leaf={leaf}
         month={month}
         onBudgetAction={onBudgetAction}
@@ -310,18 +310,18 @@ function DebtOwedLeafRow({
   );
 }
 
-export function DebtOwedGroup({
+export function CardPaymentGroup({
   month,
   onBudgetAction,
   showBudgetedColumn,
   show3Columns,
   isCollapsed,
   onToggleCollapse,
-}: DebtOwedGroupProps) {
+}: CardPaymentGroupProps) {
   const { t } = useTranslation();
   const { data: accounts = [] } = useAccounts();
   const [budgetType = 'envelope'] = useSyncedPref('budgetType');
-  const group = buildDebtOwedGroup(accounts);
+  const group = buildCardPaymentGroup(accounts);
 
   const sidebarColumnWidth = getColumnWidth({
     show3Columns,
@@ -333,7 +333,7 @@ export function DebtOwedGroup({
     return null;
   }
 
-  const collapsed = isCollapsed(DEBT_OWED_GROUP_ID);
+  const collapsed = isCollapsed(CARD_PAYMENTS_GROUP_ID);
   const groupBudgeted: Binding<BudgetSheet, 'debt-group-budget'> =
     budgetType === 'tracking'
       ? trackingBudget.debtGroupBudgeted
@@ -350,7 +350,7 @@ export function DebtOwedGroup({
   return (
     <Card
       style={{ marginTop: 4, marginBottom: 4 }}
-      data-testid="debt-owed-group"
+      data-testid="card-payments-group"
     >
       <View
         style={{
@@ -369,7 +369,7 @@ export function DebtOwedGroup({
               ? t('Expand {{group}} group', { group: group.name })
               : t('Collapse {{group}} group', { group: group.name })
           }
-          onPress={() => onToggleCollapse(DEBT_OWED_GROUP_ID)}
+          onPress={() => onToggleCollapse(CARD_PAYMENTS_GROUP_ID)}
           style={{ padding: 3, marginRight: 2 }}
         >
           <SvgExpandArrow
@@ -416,7 +416,7 @@ export function DebtOwedGroup({
 
       {!collapsed &&
         group.categories.map(leaf => (
-          <DebtOwedLeafRow
+          <CardPaymentLeafRow
             key={leaf.id}
             leaf={leaf}
             month={month}
