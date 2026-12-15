@@ -9,13 +9,23 @@ export type DebtHistoryEntity = {
   amount: number;
 };
 
-/** Budgeted debt payment intent for an account in a month (Debt Owed). */
+/**
+ * Per-card payment Available ledger for a month.
+ *
+ * - `amount` (Planned): budget-screen assigns from To Budget (extra
+ *   principal / paydown). Account view does not budget these dollars.
+ * - `funded_amount` (Funded): auto-moved from category Available on funded
+ *   debt-tracked spend; To Budget net-neutral.
+ * Payment Available = amount + funded_amount − debt payments (Funded first).
+ * Legacy Debt Owed UI still reads/writes `amount` during soft-deprecation.
+ */
 export type DebtBudgetEntity = {
   id: string;
   month: number;
   account: AccountEntity['id'];
   amount: number;
-  /** Cumulative later-cycle refund release applied to this row (cents). */
+  funded_amount?: number;
+  /** Cumulative later-cycle refund release applied to Planned (cents). */
   refund_release?: number;
 };
 

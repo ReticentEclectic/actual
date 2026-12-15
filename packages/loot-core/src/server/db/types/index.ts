@@ -230,7 +230,13 @@ export type DbDebtBudget = {
   id: string;
   month: number;
   account: DbAccount['id'];
+  /** Planned payment Available (To Budget–consuming assigns). */
   amount: number;
+  /**
+   * Funded payment Available: category dollars auto-moved when funded
+   * spend posts on a debt-tracked card. Does not consume To Budget.
+   */
+  funded_amount?: number;
   /**
    * How much of `amount` has already been released back to To Budget /
    * unassigned due to later-cycle refunds. Settle adjusts `amount` by the

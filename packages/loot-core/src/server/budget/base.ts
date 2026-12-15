@@ -343,15 +343,29 @@ function handleDebtBudgetChange(debtBudget: {
   month?: number;
   account?: string;
   amount?: number;
+  funded_amount?: number;
 }) {
   if (debtBudget.account && debtBudget.month != null) {
     const sheetName = monthUtils.sheetForMonth(String(debtBudget.month));
-    sheet
-      .get()
-      .set(
-        `${sheetName}!debt-budget-${debtBudget.account}`,
-        debtBudget.amount || 0,
-      );
+    // Planned (To Budget–consuming) — only when the field is present so a
+    // Funded-only settle write does not wipe Planned to 0.
+    if ('amount' in debtBudget) {
+      sheet
+        .get()
+        .set(
+          `${sheetName}!debt-budget-${debtBudget.account}`,
+          debtBudget.amount || 0,
+        );
+    }
+    // Funded (To Budget–neutral) — only when present for the same reason.
+    if ('funded_amount' in debtBudget) {
+      sheet
+        .get()
+        .set(
+          `${sheetName}!debt-funded-${debtBudget.account}`,
+          debtBudget.funded_amount || 0,
+        );
+    }
   }
 }
 
