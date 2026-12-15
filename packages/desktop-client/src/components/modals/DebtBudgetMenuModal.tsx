@@ -89,7 +89,7 @@ export function DebtBudgetMenuModal({
             }}
           >
             {t(
-              'Legacy Planned assign for {{month}} toward unfunded debt (Debt Owed is soft-deprecated). Prefer Payment Available on the account; Funded spend is already covered — do not re-assign it here.',
+              'Planned assign for {{month}} into payment Available (extra principal / unfunded paydown). Funded card spend is already covered — do not re-assign it here. Pay the card from the account view.',
               { month },
             )}
           </Text>

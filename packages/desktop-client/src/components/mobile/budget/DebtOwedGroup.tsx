@@ -21,7 +21,6 @@ import { PrivacyFilter } from '#components/PrivacyFilter';
 import { CellValue } from '#components/spreadsheet/CellValue';
 import { useAccounts } from '#hooks/useAccounts';
 import { useFormat } from '#hooks/useFormat';
-import { useLocalPref } from '#hooks/useLocalPref';
 import { useNavigate } from '#hooks/useNavigate';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import { useUndo } from '#hooks/useUndo';
@@ -322,10 +321,7 @@ export function DebtOwedGroup({
   const { t } = useTranslation();
   const { data: accounts = [] } = useAccounts();
   const [budgetType = 'envelope'] = useSyncedPref('budgetType');
-  const [showLegacyDebtOwed = false] = useLocalPref(
-    'budget.showLegacyDebtOwed',
-  );
-  const group = showLegacyDebtOwed ? buildDebtOwedGroup(accounts) : null;
+  const group = buildDebtOwedGroup(accounts);
 
   const sidebarColumnWidth = getColumnWidth({
     show3Columns,

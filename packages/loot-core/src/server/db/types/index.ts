@@ -249,6 +249,10 @@ export type DbDebtAccountMeta = {
   id: DbAccount['id'];
   minimum_payment?: number | null;
   minimum_payment_month?: number | null;
+  /** Monthly extra principal target for the paydown plan (cents). */
+  plan_monthly_extra?: number | null;
+  /** Target payoff month as YYYYMM. */
+  plan_target_month?: number | null;
   tombstone: 1 | 0;
 };
 

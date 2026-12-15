@@ -253,6 +253,10 @@ export const schema = {
     id: f('id'),
     minimum_payment: f('integer'),
     minimum_payment_month: f('integer'),
+    /** Paydown plan: monthly extra principal target (cents). */
+    plan_monthly_extra: f('integer'),
+    /** Paydown plan: target payoff month as YYYYMM. */
+    plan_target_month: f('integer'),
     tombstone: f('boolean'),
   },
 };

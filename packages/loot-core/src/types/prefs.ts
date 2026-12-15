@@ -99,12 +99,6 @@ export type LocalPrefs = Partial<{
   'budget.collapsed': string[];
   'budget.summaryCollapsed': boolean;
   'budget.showHiddenCategories': boolean;
-  /**
-   * Soft-deprecation escape hatch: show the legacy Debt Owed budget group.
-   * Default off — Planned/extra principal belongs on the budget via future
-   * Payment Available assigns; account view is balances + pay CTAs.
-   */
-  'budget.showLegacyDebtOwed': boolean;
   'budget.startMonth': string;
   'flags.updateNotificationShownForVersion': string;
   'tour.introSeen': boolean;

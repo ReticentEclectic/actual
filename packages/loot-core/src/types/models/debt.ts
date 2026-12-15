@@ -29,11 +29,15 @@ export type DebtBudgetEntity = {
   refund_release?: number;
 };
 
-/** Per-account debt metadata (minimum payment, etc.). */
+/** Per-account debt metadata (minimum payment + paydown plan). */
 export type DebtAccountMetaEntity = {
   id: AccountEntity['id'];
   minimum_payment: number | null;
   minimum_payment_month: number | null;
+  /** Monthly extra principal target for the paydown plan (cents). */
+  plan_monthly_extra?: number | null;
+  /** Target payoff month as YYYYMM. */
+  plan_target_month?: number | null;
   tombstone?: 0 | 1;
 };
 
@@ -107,6 +111,14 @@ export type SetDebtMinimumPaymentArgs = {
   minimumPayment: number | null;
   /** Statement month as `YYYY-MM` (defaults to current). */
   month?: string;
+};
+
+export type SetDebtPaydownPlanArgs = {
+  accountId: AccountEntity['id'];
+  /** Monthly extra principal in cents, or null to clear. */
+  monthlyExtra: number | null;
+  /** Target payoff month as `YYYY-MM`, or null to clear. */
+  targetMonth: string | null;
 };
 
 export type DisableDebtTrackingArgs = {

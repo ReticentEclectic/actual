@@ -17,7 +17,7 @@ Debt tracking lives on the credit card account itself.
    - **Seed from a debt category** when you already used a manual debt category (see [Migrating From Manual Debt Categories](#migrating-from-manual-debt-categories)).
    - **Set a starting amount** when you need to enter the current owed balance yourself (for example, after an opening balance that history cannot explain).
 
-Once tracking is on, the account shows **Unfunded debt**, **Payment Available**, an optional **Minimum payment**, **Extra paid this cycle**, and a short **Recent debt history** list.
+Once tracking is on, the account shows **Unfunded debt**, **Payment Available** (Funded vs Planned), an optional **Minimum payment**, **pay CTAs**, an optional **Paydown plan**, **Extra paid this cycle**, and a short **Recent debt history** list.
 
 :::note
 
@@ -29,11 +29,11 @@ Once tracking is on, the account shows **Unfunded debt**, **Payment Available**,
 
 Funded card spend already moves into **Payment Available** on the account (To Budget stays the same). For **unfunded debt** and extra principal:
 
-1. Check **Unfunded debt** and **Payment Available** on the credit card account.
-2. Assign **Planned** payment dollars on the **budget** screen (from To Budget). The legacy **Debt Owed** group is hidden by default; enable **Show legacy Debt Owed** from the budget menu only if you still need that recovery UI while it is soft-deprecated.
-3. Pay the card from the account (pay CTAs / debt-payment transfer). Paying spends Payment Available (Funded first, then Planned).
+1. Check **Unfunded debt** and **Payment Available** on the credit card account. Optionally set a **Paydown plan** (monthly extra / target month) on the account — that is configuration only.
+2. Assign **Planned** payment dollars on the **budget** screen under **Card payments** (from To Budget). That is where budgeting money belongs.
+3. Use **Pay Available** / **Pay minimum** / **Pay…** on the account to create a debt-payment transfer. Paying spends Payment Available (Funded first, then Planned).
 
-The account is for balances and pay actions — not for budgeting money.
+The account is for balances, plan config, and pay actions — not for budgeting money.
 
 ## Categorize New Purchases Normally
 
@@ -47,9 +47,9 @@ This is the main improvement over the older manual approach: your spending repor
 
 ## Make a Debt Payment
 
-1. Confirm **Payment Available** on the account covers what you intend to pay (assign Planned on the budget first if you need extra principal).
-2. Transfer that amount from your checking (or other funding) account to the credit card.
-3. Mark the transfer as a **Debt payment** when prompted, or with the debt-payment action on the transfer.
+1. Confirm **Payment Available** on the account covers what you intend to pay (assign Planned under **Card payments** on the budget first if you need extra principal).
+2. On the account, choose **Pay Available**, **Pay minimum**, or **Pay…** and pick the funding account.
+3. That creates a **Debt payment** transfer. You can also create a transfer manually and mark it as a debt payment.
 
 A debt payment spends **Payment Available** (Funded first) and reduces **Unfunded debt** (down to zero) as appropriate. Same-budget transfers stay categoryless, as other on-budget transfers do.
 
