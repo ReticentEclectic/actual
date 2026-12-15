@@ -240,7 +240,13 @@ export const schema = {
     id: f('id'),
     month: f('integer', { required: true }),
     account: f('id', { ref: 'accounts', required: true }),
+    /** Planned payment Available (user / paydown-plan assigns from To Budget). */
     amount: f('integer', { default: 0 }),
+    /**
+     * Funded payment Available (auto-moved from category Available when
+     * funded spend posts on a debt-tracked card). Net-neutral to To Budget.
+     */
+    funded_amount: f('integer', { default: 0 }),
     refund_release: f('integer', { default: 0 }),
   },
   debt_account_meta: {

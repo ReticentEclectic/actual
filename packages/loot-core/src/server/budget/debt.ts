@@ -1,8 +1,8 @@
 /**
  * Clamp helpers, monthly `debt_history` snapshotting, accrual,
- * toggle-on seeding, Debt Owed (`debt_budgets`) sheet cells, refund
- * settlement, and partitioned carryover coexistence for the first-class
- * `tracked_debt` primitive.
+ * toggle-on seeding, payment Available (`debt_budgets`) sheet cells,
+ * refund settlement, and partitioned carryover coexistence for the
+ * first-class `tracked_debt` / unfunded-debt primitive.
  *
  * Invariant: tracked debt is never negative and never exceeds the
  * account's owed balance (`max(0, -balance)`). Writers must apply this
@@ -19,20 +19,26 @@
  * is not double-hit. When category carryover is on, the same debt
  * portion is excluded from the carried leftover (partitioned coexistence).
  *
- * Refunds: same-cycle refunds net into monthly spend so accrual reverses
- * cleanly. Later-cycle refunds (positive categorized spend while prior
- * `tracked_debt` remains) reduce running debt and release Debt Owed
- * budgeted dollars back to To Budget (envelope) / unassign (tracking),
- * capped at `min(refund, debt_reduction, debt_budgets.amount)`.
+ * Payment Available (account ledger, not a budget category):
+ * - **Funded** (`funded_amount`): funded category spend on a debt-tracked
+ *   card auto-moves that many cents into payment Available. To Budget
+ *   stays net-neutral — Funded is NOT part of `debt-group-budget` /
+ *   `total-budgeted`.
+ * - **Planned** (`amount`): budget-screen assigns from To Budget (extra
+ *   principal / paydown; legacy Debt Owed UI still writes this). Planned
+ *   DOES roll into `total-budgeted`. Account view does not budget these.
+ * Paying the card spends payment Available preferring Funded first;
+ * leftover = Planned + Funded − debt payments.
+ *
+ * Refunds: same-cycle refunds net into monthly spend so accrual and
+ * Funded reverse cleanly. Later-cycle refunds reduce running debt and
+ * release Planned (`amount`) back to To Budget (envelope) / unassign
+ * (tracking), capped at `min(refund, debt_reduction, debt_budgets.amount)`.
  *
  * Seeding: shared `debt/seed` API used by toggle-on Case A/B, opening-
  * balance, manual override, and (later) YNAB import. When
  * `debt_seed_month` is set, settle starts from that month with
  * `debt_seed_amount` as the baseline so Case B seeds are not wiped.
- *
- * Debt Owed: parallel `debt_budgets` amounts load into `debt-budget-*`
- * sheet cells and roll into `debt-group-budget`, which participates in
- * envelope `total-budgeted` / `to-budget` (and tracking totals).
  */
 
 import * as db from '#server/db';
@@ -84,7 +90,7 @@ export function debtHistoryId(
 }
 
 /**
- * Stable primary key for a monthly Debt Owed budget row.
+ * Stable primary key for a monthly payment Available / Debt Owed row.
  * Same shape as history / category budgets: `{YYYYMM}-{accountId}`.
  */
 export function debtBudgetId(
@@ -95,7 +101,8 @@ export function debtBudgetId(
 }
 
 /**
- * Read the Debt Owed budgeted amount for an account/month (cents).
+ * Read Planned payment Available for an account/month (cents).
+ * Legacy Debt Owed UI reads this as the budgeted assign.
  */
 export function getDebtBudget({
   account,
@@ -112,9 +119,72 @@ export function getDebtBudget({
 }
 
 /**
- * Upsert the Debt Owed budgeted payment intent for an account/month.
+ * Read Funded payment Available for an account/month (cents).
+ * Auto-written by settle from funded debt-tracked spend.
+ */
+export function getDebtFundedAmount({
+  account,
+  month,
+}: {
+  account: AccountEntity['id'];
+  month: string;
+}): number {
+  const row = db.firstSync<Pick<db.DbDebtBudget, 'funded_amount'>>(
+    `SELECT funded_amount FROM debt_budgets WHERE month = ? AND account = ?`,
+    [toDbMonth(month), account],
+  );
+  return row?.funded_amount || 0;
+}
+
+export type PaymentAvailableBalances = {
+  /** Gross Funded for the month (before payments). */
+  funded: number;
+  /** Gross Planned for the month (before payments). */
+  planned: number;
+  /** Debt payments posted this month (positive cents). */
+  payments: number;
+  /** Payment Available leftover: funded + planned − payments. */
+  available: number;
+  /** Remaining Funded after payments (Funded drawn first). */
+  fundedRemaining: number;
+  /** Remaining Planned after payments (after Funded is exhausted). */
+  plannedRemaining: number;
+};
+
+/**
+ * Payment Available ledger balances for an account/month.
+ * Payments spend Funded first, then Planned.
+ */
+export function getPaymentAvailableBalances({
+  account,
+  month,
+}: {
+  account: AccountEntity['id'];
+  month: string;
+}): PaymentAvailableBalances {
+  const funded = getDebtFundedAmount({ account, month });
+  const planned = getDebtBudget({ account, month });
+  const payments = getDebtPaymentsForMonth(account, month);
+  const available = funded + planned - payments;
+  const fundedRemaining = Math.max(0, funded - payments);
+  const paymentsAfterFunded = Math.max(0, payments - funded);
+  const plannedRemaining = Math.max(0, planned - paymentsAfterFunded);
+  return {
+    funded,
+    planned,
+    payments,
+    available,
+    fundedRemaining,
+    plannedRemaining,
+  };
+}
+
+/**
+ * Upsert Planned payment Available for an account/month (To Budget–
+ * consuming). **Budget-screen assignment** — not account-view budgeting.
  * Writes sync via normal LWW cell messages; the sheet mirrors via
- * `handleDebtBudgetChange`.
+ * `handleDebtBudgetChange`. Hook for budget-side Planned / paydown
+ * assigns (legacy Debt Owed UI still calls this).
  */
 export function setDebtBudget({
   account,
@@ -134,8 +204,8 @@ export function setDebtBudget({
     [id],
   );
   if (existing) {
-    // User edits set the effective budgeted amount; leave refund_release
-    // so settle only applies deltas when refunds change.
+    // User / plan edits set Planned; leave refund_release and funded_amount
+    // so settle only applies deltas when refunds / funded spend change.
     return db.update('debt_budgets', { id, amount: safeAmount });
   }
   return db.insert('debt_budgets', {
@@ -143,8 +213,55 @@ export function setDebtBudget({
     month: dbMonth,
     account,
     amount: safeAmount,
+    funded_amount: 0,
     refund_release: 0,
   });
+}
+
+/**
+ * Upsert Funded payment Available for an account/month. Called by settle
+ * from waterfill-funded debt-tracked spend. Does not touch Planned
+ * (`amount`) so manual Debt Owed assigns are not double-counted into
+ * To Budget.
+ */
+export async function setDebtFundedAmount({
+  account,
+  month,
+  fundedAmount,
+}: {
+  account: AccountEntity['id'];
+  month: string;
+  fundedAmount: number;
+}): Promise<void> {
+  const safeFunded = safeNumber(Math.max(0, Math.round(fundedAmount)));
+  const dbMonth = toDbMonth(month);
+  const id = debtBudgetId(dbMonth, account);
+
+  const existing = db.firstSync<
+    Pick<db.DbDebtBudget, 'id' | 'amount' | 'refund_release'>
+  >(`SELECT id, amount, refund_release FROM debt_budgets WHERE id = ?`, [id]);
+
+  if (existing) {
+    await db.update('debt_budgets', { id, funded_amount: safeFunded });
+  } else {
+    await db.insert('debt_budgets', {
+      id,
+      month: dbMonth,
+      account,
+      amount: 0,
+      funded_amount: safeFunded,
+      refund_release: 0,
+    });
+  }
+
+  const spreadsheet = sheet.get();
+  if (spreadsheet) {
+    const sheetName = monthUtils.sheetForMonth(month);
+    const cell = resolveName(sheetName, `debt-funded-${account}`);
+    if (spreadsheet.hasCell(cell)) {
+      spreadsheet.set(cell, safeFunded);
+    }
+  }
 }
 
 /**
@@ -251,16 +368,19 @@ export function getDebtPaymentsForMonth(
 }
 
 /**
- * Extra paid this cycle: debt payments beyond the Debt Owed budgeted
- * amount for the month (`max(0, payments − budgeted)`).
+ * Extra paid this cycle: debt payments beyond payment Available for the
+ * month (`max(0, payments − Funded − Planned)`).
  */
 export function getExtraPaidThisCycle(
   accountId: AccountEntity['id'],
   month: string = monthUtils.currentMonth(),
 ): number {
-  const budgeted = getDebtBudget({ account: accountId, month });
-  const payments = getDebtPaymentsForMonth(accountId, month);
-  return Math.max(0, payments - budgeted);
+  const { available } = getPaymentAvailableBalances({
+    account: accountId,
+    month,
+  });
+  // available = funded + planned − payments; extra is the overshoot.
+  return Math.max(0, -available);
 }
 
 /** On-budget accounts with debt tracking enabled (sorted by id). */
@@ -275,9 +395,11 @@ export function getDebtTrackedAccountIds(): string[] {
 }
 
 /**
- * Create per-account Debt Owed sheet cells for a month:
- * `debt-budget-*` (static), `debt-sum-amount-*` (debt payments, expense
- * sign), and `debt-leftover-*` (budget + spent).
+ * Create per-account payment Available sheet cells for a month:
+ * `debt-budget-*` (Planned, static — in total-budgeted),
+ * `debt-funded-*` (Funded, static — NOT in total-budgeted),
+ * `debt-sum-amount-*` (debt payments, expense sign),
+ * and `debt-leftover-*` (Planned + Funded + spent = payment Available).
  */
 export function createDebtAccountCells(
   accountId: AccountEntity['id'],
@@ -289,6 +411,11 @@ export function createDebtAccountCells(
   sheet.get().createStatic(sheetName, `debt-budget-${accountId}`, 0);
   if (sheet.get().getCellValue(sheetName, `debt-budget-${accountId}`) == null) {
     sheet.get().set(resolveName(sheetName, `debt-budget-${accountId}`), 0);
+  }
+
+  sheet.get().createStatic(sheetName, `debt-funded-${accountId}`, 0);
+  if (sheet.get().getCellValue(sheetName, `debt-funded-${accountId}`) == null) {
+    sheet.get().set(resolveName(sheetName, `debt-funded-${accountId}`), 0);
   }
 
   sheet.get().createDynamic(sheetName, `debt-sum-amount-${accountId}`, {
@@ -308,11 +435,16 @@ export function createDebtAccountCells(
     },
   });
 
+  // Payment Available = Planned + Funded − payments (spent is negative).
   sheet.get().createDynamic(sheetName, `debt-leftover-${accountId}`, {
     initialValue: 0,
-    dependencies: [`debt-budget-${accountId}`, `debt-sum-amount-${accountId}`],
-    run: (budgeted: unknown, spent: unknown) =>
-      safeNumber(number(budgeted) + number(spent)),
+    dependencies: [
+      `debt-budget-${accountId}`,
+      `debt-funded-${accountId}`,
+      `debt-sum-amount-${accountId}`,
+    ],
+    run: (planned: unknown, funded: unknown, spent: unknown) =>
+      safeNumber(number(planned) + number(funded) + number(spent)),
   });
 }
 
@@ -476,6 +608,12 @@ export type CategorySpendByAccount = {
 export type DebtAttribution = {
   /** Unfunded spend accrued to each debt-tracked account (positive cents). */
   byAccount: Map<string, number>;
+  /**
+   * Funded debt-tracked spend per account (positive cents) — category
+   * capacity covered this spend; these dollars move into payment Available
+   * (Funded) without changing To Budget.
+   */
+  fundedByAccount: Map<string, number>;
   /** Debt-attributed overspend per category (positive cents). */
   byCategory: Map<string, number>;
 };
@@ -490,9 +628,10 @@ function spendMap(
 
 /**
  * Waterfill: non-debt-account spend consumes category capacity first,
- * then debt-tracked accounts (stable account-id order). Returns unfunded
- * amounts attributable to debt-tracked accounts — these accrue to
- * `tracked_debt` and are excluded from envelope `last-month-overspend`.
+ * then debt-tracked accounts (stable account-id order). Returns:
+ * - unfunded amounts → accrue to `tracked_debt`, excluded from
+ *   envelope `last-month-overspend`
+ * - funded amounts → payment Available (Funded), To Budget net-neutral
  */
 export function computeDebtAttribution(
   categories: CategorySpendByAccount[],
@@ -501,6 +640,7 @@ export function computeDebtAttribution(
   const debtIds = [...new Set(debtTrackedAccountIds)].sort();
   const debtSet = new Set(debtIds);
   const byAccount = new Map<string, number>(debtIds.map(id => [id, 0]));
+  const fundedByAccount = new Map<string, number>(debtIds.map(id => [id, 0]));
   const byCategory = new Map<string, number>();
 
   for (const category of categories) {
@@ -518,12 +658,16 @@ export function computeDebtAttribution(
     let categoryUnfunded = 0;
     for (const accountId of debtIds) {
       const spend = spends.get(accountId) || 0;
-      // Only expense (negative) spend can create unfunded debt.
+      // Only expense (negative) spend can create unfunded debt / Funded.
+      // Same-cycle refunds (positive) restore capacity and are handled by
+      // netting into remaining; they reduce gross spend so settle's funded
+      // recompute stays correct without a separate credit path here.
       if (spend >= 0) {
         remaining += spend;
         continue;
       }
 
+      const expense = -spend;
       let unfunded = 0;
       if (remaining >= 0) {
         const after = remaining + spend;
@@ -532,10 +676,17 @@ export function computeDebtAttribution(
         }
         remaining = after;
       } else {
-        unfunded = -spend;
+        unfunded = expense;
         remaining += spend;
       }
 
+      const funded = expense - unfunded;
+      if (funded > 0) {
+        fundedByAccount.set(
+          accountId,
+          (fundedByAccount.get(accountId) || 0) + funded,
+        );
+      }
       if (unfunded > 0) {
         byAccount.set(accountId, (byAccount.get(accountId) || 0) + unfunded);
         categoryUnfunded += unfunded;
@@ -545,7 +696,7 @@ export function computeDebtAttribution(
     byCategory.set(category.categoryId, categoryUnfunded);
   }
 
-  return { byAccount, byCategory };
+  return { byAccount, fundedByAccount, byCategory };
 }
 
 function getAccountBalanceSync(accountId: string): number {
@@ -1197,6 +1348,7 @@ async function settleDebtAccrualNow(
 
   const runningByMonth = new Map<string, Map<string, number>>();
   const refundReleaseByMonth = new Map<string, Map<string, number>>();
+  const fundedByMonth = new Map<string, Map<string, number>>();
 
   for (const month of months) {
     const sheetName = monthUtils.sheetForMonth(month);
@@ -1233,11 +1385,15 @@ async function settleDebtAccrualNow(
       };
     });
 
-    const { byAccount } = computeDebtAttribution(inputs, debtSet);
+    const { byAccount, fundedByAccount } = computeDebtAttribution(
+      inputs,
+      debtSet,
+    );
     const monthIndex = months.indexOf(month);
     const priorMonth = monthIndex > 0 ? months[monthIndex - 1] : null;
     const runningThisMonth = new Map<string, number>();
     const refundAgainstPriorByAccount = new Map<string, number>();
+    fundedByMonth.set(month, new Map(fundedByAccount));
 
     for (const accountId of debtIds) {
       const seed = seeds.get(accountId)!;
@@ -1322,6 +1478,18 @@ async function settleDebtAccrualNow(
             accountId,
             month,
             refundApplied,
+          });
+        }
+      }
+
+      const funded = fundedByMonth.get(month);
+      if (funded) {
+        for (const accountId of debtIds) {
+          // Always write (including 0) so removing funded spend clears Funded.
+          void setDebtFundedAmount({
+            account: accountId,
+            month,
+            fundedAmount: funded.get(accountId) || 0,
           });
         }
       }

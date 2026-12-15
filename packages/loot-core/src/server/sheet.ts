@@ -265,7 +265,7 @@ export async function loadUserBudgets(db: typeof DbModule): Promise<void> {
       }
     }
 
-    // Debt Owed payment intents (parallel to category budgets)
+    // Payment Available ledger (Planned + Funded; parallel to category budgets)
     const debtBudgets = await db.all<DbDebtBudget>(
       'SELECT * FROM debt_budgets',
     );
@@ -275,6 +275,10 @@ export async function loadUserBudgets(db: typeof DbModule): Promise<void> {
         sheet.set(
           `${sheetName}!debt-budget-${debtBudget.account}`,
           debtBudget.amount || 0,
+        );
+        sheet.set(
+          `${sheetName}!debt-funded-${debtBudget.account}`,
+          debtBudget.funded_amount || 0,
         );
       }
     }
