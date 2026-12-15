@@ -1,4 +1,4 @@
-import { Trans, useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
 import { SvgExpandArrow } from '@actual-app/components/icons/v0';
@@ -81,8 +81,8 @@ export function DebtOwedGroupHeader({
             variant="bare"
             aria-label={
               collapsed
-                ? t('Expand Debt Owed group')
-                : t('Collapse Debt Owed group')
+                ? t('Expand {{group}} group', { group: group.name })
+                : t('Collapse {{group}} group', { group: group.name })
             }
             onPress={() => onToggleCollapse(group.id)}
             style={{ padding: 3, marginRight: 2 }}
@@ -96,9 +96,7 @@ export function DebtOwedGroupHeader({
               }}
             />
           </Button>
-          <Text style={{ fontWeight: 600 }}>
-            <Trans>Debt Owed</Trans>
-          </Text>
+          <Text style={{ fontWeight: 600 }}>{group.name}</Text>
         </View>
 
         <RenderMonths>

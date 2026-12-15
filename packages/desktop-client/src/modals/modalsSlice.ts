@@ -651,6 +651,7 @@ export type Modal =
       options: {
         onAddCategoryGroup: () => void;
         onToggleHiddenCategories: () => void;
+        onToggleLegacyDebtOwed: () => void;
         onSwitchBudgetFile: () => void;
       };
     }

@@ -451,10 +451,17 @@ export function BudgetPage() {
   const [showHiddenCategories, setShowHiddenCategoriesPref] = useLocalPref(
     'budget.showHiddenCategories',
   );
+  const [showLegacyDebtOwed = false, setShowLegacyDebtOwedPref] = useLocalPref(
+    'budget.showLegacyDebtOwed',
+  );
 
   const onToggleHiddenCategories = useCallback(() => {
     setShowHiddenCategoriesPref(!showHiddenCategories);
   }, [setShowHiddenCategoriesPref, showHiddenCategories]);
+
+  const onToggleLegacyDebtOwed = useCallback(() => {
+    setShowLegacyDebtOwedPref(!showLegacyDebtOwed);
+  }, [setShowLegacyDebtOwedPref, showLegacyDebtOwed]);
 
   const onOpenBudgetMonthNotesModal = useCallback(
     month => {
@@ -504,6 +511,7 @@ export function BudgetPage() {
           options: {
             onAddCategoryGroup: onOpenNewCategoryGroupModal,
             onToggleHiddenCategories,
+            onToggleLegacyDebtOwed,
             onSwitchBudgetFile,
           },
         },
@@ -514,6 +522,7 @@ export function BudgetPage() {
     onOpenNewCategoryGroupModal,
     onSwitchBudgetFile,
     onToggleHiddenCategories,
+    onToggleLegacyDebtOwed,
   ]);
 
   if (!categoryGroups || !initialized) {

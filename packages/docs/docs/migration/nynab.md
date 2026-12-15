@@ -197,7 +197,7 @@ If you import credit cards with previous debt, enable **debt tracking** on each 
 
 1. Open the credit card account and choose **Enable debt tracking** from the account menu.
 2. Use **Rebuild from history** when purchases stayed in real categories, or **Seed from a debt category** / **Set a starting amount** when you need to enter the current owed balance yourself.
-3. Budget monthly payments in the **Debt Owed** group, and mark transfers to the card as debt payments.
+3. Assign Planned payment dollars on the budget (or use **Show legacy Debt Owed** if needed), and mark transfers to the card as debt payments. See [Carrying Debt](../budgeting/credit-cards/carrying-debt.md).
 4. If your budget isn't zeroing out yet for other reasons, follow the instructions below in _Hold For Next Month_.
 
 A full description of debt tracking — including how to migrate from a manual debt category — is in [Carrying Debt](../budgeting/credit-cards/carrying-debt.md).

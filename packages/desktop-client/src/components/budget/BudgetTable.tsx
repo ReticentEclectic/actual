@@ -84,6 +84,9 @@ export function BudgetTable(props: BudgetTableProps) {
   const [showHiddenCategories, setShowHiddenCategoriesPef] = useLocalPref(
     'budget.showHiddenCategories',
   );
+  const [showLegacyDebtOwed = false, setShowLegacyDebtOwedPref] = useLocalPref(
+    'budget.showLegacyDebtOwed',
+  );
   const [categoryExpandedStatePref] = useGlobalPref('categoryExpandedState');
   const categoryExpandedState = categoryExpandedStatePref ?? 0;
   const [editing, setEditing] = useState<{ id: string; cell: string } | null>(
@@ -225,6 +228,10 @@ export function BudgetTable(props: BudgetTableProps) {
     onToggleHiddenCategories();
   };
 
+  const toggleLegacyDebtOwed = () => {
+    setShowLegacyDebtOwedPref(!showLegacyDebtOwed);
+  };
+
   const expandAllCategories = () => {
     onCollapse([]);
   };
@@ -292,6 +299,8 @@ export function BudgetTable(props: BudgetTableProps) {
       >
         <BudgetTotals
           toggleHiddenCategories={toggleHiddenCategories}
+          toggleLegacyDebtOwed={toggleLegacyDebtOwed}
+          showLegacyDebtOwed={showLegacyDebtOwed}
           expandAllCategories={expandAllCategories}
           collapseAllCategories={collapseAllCategories}
         />

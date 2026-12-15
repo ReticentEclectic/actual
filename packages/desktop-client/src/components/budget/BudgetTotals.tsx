@@ -23,12 +23,16 @@ import { useBudgetComponents } from '.';
 
 type BudgetTotalsProps = {
   toggleHiddenCategories: () => void;
+  toggleLegacyDebtOwed: () => void;
+  showLegacyDebtOwed: boolean;
   expandAllCategories: () => void;
   collapseAllCategories: () => void;
 };
 
 export const BudgetTotals = memo(function BudgetTotals({
   toggleHiddenCategories,
+  toggleLegacyDebtOwed,
+  showLegacyDebtOwed,
   expandAllCategories,
   collapseAllCategories,
 }: BudgetTotalsProps) {
@@ -155,6 +159,8 @@ export const BudgetTotals = memo(function BudgetTotals({
             onMenuSelect={type => {
               if (type === 'toggle-visibility') {
                 toggleHiddenCategories();
+              } else if (type === 'toggle-legacy-debt-owed') {
+                toggleLegacyDebtOwed();
               } else if (type === 'expandAllCategories') {
                 expandAllCategories();
               } else if (type === 'collapseAllCategories') {
@@ -166,6 +172,12 @@ export const BudgetTotals = memo(function BudgetTotals({
               {
                 name: 'toggle-visibility',
                 text: t('Toggle hidden categories'),
+              },
+              {
+                name: 'toggle-legacy-debt-owed',
+                text: showLegacyDebtOwed
+                  ? t('Hide legacy Debt Owed')
+                  : t('Show legacy Debt Owed'),
               },
               {
                 name: 'expandAllCategories',

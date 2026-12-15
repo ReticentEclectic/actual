@@ -2,6 +2,7 @@ import { theme } from '@actual-app/components/theme';
 import { setNumberFormat } from '@actual-app/core/shared/util';
 
 import {
+  buildDebtOwedGroup,
   getGoalDifference,
   getGoalProgress,
   getGoalRingProgress,
@@ -152,5 +153,37 @@ describe('getGoalDifference', () => {
     expect(makeBalanceAmountStyle(4004900, 4004900, 4004900, 0)).toEqual({
       color: theme.templateNumberFunded,
     });
+  });
+});
+
+describe('buildDebtOwedGroup', () => {
+  it('labels the soft-deprecated group as legacy', () => {
+    const group = buildDebtOwedGroup([
+      {
+        id: 'card',
+        name: 'Card',
+        debt_tracking: 1,
+        tracked_debt: 5000,
+        offbudget: 0,
+        closed: 0,
+      } as Parameters<typeof buildDebtOwedGroup>[0][number],
+    ]);
+    expect(group?.name).toMatch(/legacy/i);
+    expect(group?.categories).toHaveLength(1);
+  });
+
+  it('returns null when no unfunded debt accounts exist', () => {
+    expect(
+      buildDebtOwedGroup([
+        {
+          id: 'card',
+          name: 'Card',
+          debt_tracking: 1,
+          tracked_debt: 0,
+          offbudget: 0,
+          closed: 0,
+        } as Parameters<typeof buildDebtOwedGroup>[0][number],
+      ]),
+    ).toBeNull();
   });
 });
