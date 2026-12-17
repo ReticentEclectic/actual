@@ -19,9 +19,24 @@ async function trackingFlag(id: string) {
   return row?.debt_tracking ?? 0;
 }
 
+const trackingRejected = /open on-budget credit card accounts/;
+
 describe('credit card tracking opt-in', () => {
-  it('defaults tracking off on new on-budget accounts', async () => {
-    await db.insertAccount({ id: 'card', name: 'Visa' });
+  it('stores a credit type from account-create', async () => {
+    const id = await accountsApp.handlers['account-create']({
+      name: 'HSBC',
+      type: 'credit',
+    });
+
+    const row = await db.first<Pick<db.DbAccount, 'type'>>(
+      'SELECT type FROM accounts WHERE id = ?',
+      [id],
+    );
+    expect(row?.type).toBe('credit');
+  });
+
+  it('defaults tracking off on new on-budget credit cards', async () => {
+    await db.insertAccount({ id: 'card', name: 'Visa', type: 'credit' });
 
     const accounts = await accountsApp.handlers['accounts-get']();
     expect(accounts.find(account => account.id === 'card')?.debt_tracking).toBe(
@@ -31,9 +46,13 @@ describe('credit card tracking opt-in', () => {
   });
 
   it('turns tracking on for one on-budget card and leaves others off', async () => {
-    await db.insertAccount({ id: 'visa', name: 'Visa' });
-    await db.insertAccount({ id: 'amex', name: 'Amex' });
-    await db.insertAccount({ id: 'checking', name: 'Checking' });
+    await db.insertAccount({ id: 'visa', name: 'Visa', type: 'credit' });
+    await db.insertAccount({ id: 'amex', name: 'Amex', type: 'credit' });
+    await db.insertAccount({
+      id: 'checking',
+      name: 'Checking',
+      type: 'checking',
+    });
 
     await accountsApp.handlers['account-update']({
       id: 'visa',
@@ -55,7 +74,7 @@ describe('credit card tracking opt-in', () => {
   });
 
   it('keeps the tracking setting after accounts are loaded again', async () => {
-    await db.insertAccount({ id: 'visa', name: 'Visa' });
+    await db.insertAccount({ id: 'visa', name: 'Visa', type: 'credit' });
     await accountsApp.handlers['account-update']({
       id: 'visa',
       debt_tracking: 1,
@@ -75,11 +94,64 @@ describe('credit card tracking opt-in', () => {
     expect(await trackingFlag('visa')).toBe(1);
   });
 
+  it('rejects enabling tracking on a checking account', async () => {
+    await db.insertAccount({
+      id: 'checking',
+      name: 'Bank of America',
+      type: 'checking',
+    });
+
+    await expect(
+      accountsApp.handlers['account-update']({
+        id: 'checking',
+        debt_tracking: 1,
+      }),
+    ).rejects.toThrow(trackingRejected);
+
+    expect(await trackingFlag('checking')).toBe(0);
+  });
+
+  it('rejects enabling tracking on a savings account', async () => {
+    await db.insertAccount({
+      id: 'savings',
+      name: 'Ally Savings',
+      type: 'savings',
+    });
+
+    await expect(
+      accountsApp.handlers['account-update']({
+        id: 'savings',
+        debt_tracking: 1,
+      }),
+    ).rejects.toThrow(trackingRejected);
+
+    expect(await trackingFlag('savings')).toBe(0);
+  });
+
+  it('rejects enabling tracking on a closed credit card', async () => {
+    await db.insertAccount({
+      id: 'closed-card',
+      name: 'Old Visa',
+      type: 'credit',
+      closed: 1,
+    });
+
+    await expect(
+      accountsApp.handlers['account-update']({
+        id: 'closed-card',
+        debt_tracking: 1,
+      }),
+    ).rejects.toThrow(trackingRejected);
+
+    expect(await trackingFlag('closed-card')).toBe(0);
+  });
+
   it('keeps off-budget cards out of tracking', async () => {
     await db.insertAccount({
       id: 'brokerage',
       name: 'Brokerage',
       offbudget: 1,
+      type: 'credit',
     });
 
     await expect(
@@ -87,7 +159,7 @@ describe('credit card tracking opt-in', () => {
         id: 'brokerage',
         debt_tracking: 1,
       }),
-    ).rejects.toThrow(/on-budget/);
+    ).rejects.toThrow(trackingRejected);
 
     expect(await trackingFlag('brokerage')).toBe(0);
     expect(
@@ -102,6 +174,7 @@ describe('credit card tracking opt-in', () => {
       id: 'loan',
       name: 'Loan',
       offbudget: 1,
+      type: 'credit',
       debt_tracking: 1,
     });
 
