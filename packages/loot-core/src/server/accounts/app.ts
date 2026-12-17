@@ -97,15 +97,42 @@ async function updateAccount({
   name,
   last_reconciled,
   account_group_id,
+  debt_tracking,
 }: Pick<AccountEntity, 'id'> &
   Partial<
-    Pick<AccountEntity, 'name' | 'last_reconciled' | 'account_group_id'>
+    Pick<
+      AccountEntity,
+      'name' | 'last_reconciled' | 'account_group_id' | 'debt_tracking'
+    >
   >) {
+  if (debt_tracking) {
+    const account = await db.first<
+      Pick<db.DbAccount, 'offbudget' | 'closed' | 'type'>
+    >('SELECT offbudget, closed, type FROM accounts WHERE id = ?', [id]);
+
+    if (!account) {
+      throw new Error(`Account with ID ${id} not found.`);
+    }
+
+    if (
+      account.offbudget === 1 ||
+      account.closed === 1 ||
+      account.type !== 'credit'
+    ) {
+      throw new Error(
+        'Credit card tracking can only be enabled on open on-budget credit card accounts.',
+      );
+    }
+  }
+
   await db.update('accounts', {
     id,
     ...(name !== undefined && { name }),
     ...(last_reconciled && { last_reconciled }),
     ...(account_group_id !== undefined && { account_group_id }),
+    ...(debt_tracking !== undefined && {
+      debt_tracking: debt_tracking ? 1 : 0,
+    }),
   });
   return {};
 }
@@ -135,6 +162,9 @@ async function getAccounts(): Promise<AccountEntity[]> {
         last_sync: dbAccount.last_sync ?? null,
         bank_sync_status: dbAccount.bank_sync_status ?? null,
         account_group_id: dbAccount.account_group_id ?? null,
+        type: dbAccount.type ?? null,
+        debt_tracking:
+          dbAccount.offbudget === 1 ? 0 : dbAccount.debt_tracking ? 1 : 0,
       }) satisfies AccountEntity,
   );
 }
@@ -572,6 +602,7 @@ async function createAccount({
   closed = false,
   accountGroupId,
   newAccountGroupName,
+  type,
 }: {
   name: string;
   balance?: number | undefined;
@@ -579,6 +610,7 @@ async function createAccount({
   closed?: boolean | undefined;
   accountGroupId?: AccountGroupEntity['id'] | null | undefined;
   newAccountGroupName?: AccountGroupEntity['name'] | undefined;
+  type?: string | undefined;
 }) {
   let id: AccountEntity['id'] | undefined;
 
@@ -593,6 +625,7 @@ async function createAccount({
       name,
       offbudget: offBudget ? 1 : 0,
       closed: closed ? 1 : 0,
+      ...(type != null && type !== '' && { type }),
       ...(groupId != null && { account_group_id: groupId }),
     });
     id = accountId;

@@ -1,5 +1,11 @@
 import { useTranslation } from 'react-i18next';
 
+import {
+  canToggleCreditCardTracking,
+  isCreditCardTrackingEnabled,
+} from '@actual-app/core/shared/account-tracking';
+
+import { useUpdateAccountMutation } from '#accounts';
 import { MobileSheet } from '#components/mobile/MobileSheet';
 import { MobileSheetNotes } from '#components/mobile/MobileSheetNotes';
 import { MobileSheetRow } from '#components/mobile/MobileSheetRow';
@@ -31,6 +37,7 @@ export function AccountMenuModal({
   const dispatch = useDispatch();
   const account = useAccount(accountId);
   const { data: accounts = [] } = useAccounts();
+  const { mutate: updateAccount } = useUpdateAccountMutation();
   const notes = useNotes(`account-${accountId}`);
   const [showBalances, setShowBalances] = useSyncedPref(
     `show-balances-${accountId}`,
@@ -83,6 +90,25 @@ export function AccountMenuModal({
                 )
               }
             />
+            {canToggleCreditCardTracking(account) && (
+              <MobileSheetRow
+                label={
+                  isCreditCardTrackingEnabled(account)
+                    ? t('Disable credit card tracking')
+                    : t('Enable credit card tracking')
+                }
+                onPress={() =>
+                  updateAccount({
+                    account: {
+                      ...account,
+                      debt_tracking: isCreditCardTrackingEnabled(account)
+                        ? 0
+                        : 1,
+                    },
+                  })
+                }
+              />
+            )}
             {onReconcile && (
               <MobileSheetRow
                 label={t('Reconcile')}

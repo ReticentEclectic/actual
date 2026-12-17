@@ -26,6 +26,10 @@ import { styles } from '@actual-app/components/styles';
 import { theme } from '@actual-app/components/theme';
 import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
+import {
+  canToggleCreditCardTracking,
+  isCreditCardTrackingEnabled,
+} from '@actual-app/core/shared/account-tracking';
 import { tsToRelativeTime } from '@actual-app/core/shared/util';
 import type {
   AccountEntity,
@@ -742,7 +746,9 @@ type AccountMenuProps = {
       | 'toggle-reconciled'
       | 'toggle-net-worth-chart'
       | 'manage-columns'
-      | 'account-group',
+      | 'account-group'
+      | 'enable-credit-card-tracking'
+      | 'disable-credit-card-tracking',
   ) => void;
 };
 
@@ -786,6 +792,21 @@ function AccountMenu({
           name: 'account-group',
           text: t('Set account group'),
         },
+        ...(canToggleCreditCardTracking(account)
+          ? isCreditCardTrackingEnabled(account)
+            ? [
+                {
+                  name: 'disable-credit-card-tracking',
+                  text: t('Disable credit card tracking'),
+                } as const,
+              ]
+            : [
+                {
+                  name: 'enable-credit-card-tracking',
+                  text: t('Enable credit card tracking'),
+                } as const,
+              ]
+          : []),
         {
           name: 'toggle-reconciled',
           text: showReconciled

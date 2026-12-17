@@ -754,11 +754,16 @@ export async function createTestBudget(handlers: Handlers) {
   db.runQuery('DELETE FROM categories;');
   db.runQuery('DELETE FROM category_groups');
 
-  const accounts: { name: string; offBudget?: boolean; id?: string }[] = [
+  const accounts: {
+    name: string;
+    offBudget?: boolean;
+    id?: string;
+    type?: string;
+  }[] = [
     { name: 'Bank of America' },
     { name: 'Ally Savings' },
     { name: 'Capital One Checking' },
-    { name: 'HSBC' },
+    { name: 'HSBC', type: 'credit' },
     { name: 'Vanguard 401k', offBudget: true },
     { name: 'Mortgage', offBudget: true },
     { name: 'House Asset', offBudget: true },
