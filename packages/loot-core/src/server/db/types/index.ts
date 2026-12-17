@@ -38,6 +38,7 @@ export type DbAccount = {
     | 'not-configured'
     | null;
   account_group_id?: DbAccountGroup['id'] | null;
+  debt_tracking?: 1 | 0;
 };
 
 export type DbAccountGroup = {

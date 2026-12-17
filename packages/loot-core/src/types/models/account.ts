@@ -6,6 +6,10 @@ export type AccountEntity = {
   name: string;
   offbudget: 0 | 1;
   closed: 0 | 1;
+  // 1 when the user turned on optional credit card tracking for this
+  // on-budget account. Off-budget accounts stay 0. Missing on older
+  // payloads is treated as off.
+  debt_tracking?: 0 | 1;
   sort_order: number;
   last_reconciled: string | null;
   tombstone: 0 | 1;

@@ -97,15 +97,39 @@ async function updateAccount({
   name,
   last_reconciled,
   account_group_id,
+  debt_tracking,
 }: Pick<AccountEntity, 'id'> &
   Partial<
-    Pick<AccountEntity, 'name' | 'last_reconciled' | 'account_group_id'>
+    Pick<
+      AccountEntity,
+      'name' | 'last_reconciled' | 'account_group_id' | 'debt_tracking'
+    >
   >) {
+  if (debt_tracking) {
+    const account = await db.first<Pick<db.DbAccount, 'offbudget'>>(
+      'SELECT offbudget FROM accounts WHERE id = ?',
+      [id],
+    );
+
+    if (!account) {
+      throw new Error(`Account with ID ${id} not found.`);
+    }
+
+    if (account.offbudget === 1) {
+      throw new Error(
+        'Credit card tracking can only be enabled on on-budget accounts.',
+      );
+    }
+  }
+
   await db.update('accounts', {
     id,
     ...(name !== undefined && { name }),
     ...(last_reconciled && { last_reconciled }),
     ...(account_group_id !== undefined && { account_group_id }),
+    ...(debt_tracking !== undefined && {
+      debt_tracking: debt_tracking ? 1 : 0,
+    }),
   });
   return {};
 }
@@ -135,6 +159,8 @@ async function getAccounts(): Promise<AccountEntity[]> {
         last_sync: dbAccount.last_sync ?? null,
         bank_sync_status: dbAccount.bank_sync_status ?? null,
         account_group_id: dbAccount.account_group_id ?? null,
+        debt_tracking:
+          dbAccount.offbudget === 1 ? 0 : dbAccount.debt_tracking ? 1 : 0,
       }) satisfies AccountEntity,
   );
 }
