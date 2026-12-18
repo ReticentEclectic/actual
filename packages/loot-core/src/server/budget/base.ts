@@ -9,6 +9,7 @@ import { getChangedValues } from '#shared/util';
 import type { CategoryGroupEntity } from '#types/models';
 
 import * as budgetActions from './actions';
+import * as cardTracking from './card-tracking';
 import * as envelopeBudget from './envelope';
 import * as trackingBudget from './tracking';
 
@@ -217,6 +218,8 @@ function handleAccountChange(months, oldValue, newValue) {
       });
     });
   }
+
+  cardTracking.handleCardAccountChange(months, oldValue, newValue);
 }
 
 function handleTransactionChange(transaction, changedFields) {
@@ -324,6 +327,11 @@ export function triggerBudgetChanges(oldValues, newValues) {
               newValue,
             );
           }
+          cardTracking.handleCardCategoryChange(
+            createdMonths,
+            oldValue,
+            newValue,
+          );
         } else if (table === 'category_groups') {
           if (budgetType === 'envelope') {
             envelopeBudget.handleCategoryGroupChange(
@@ -385,6 +393,13 @@ export async function createBudget(months) {
 
   if (budgetType === 'envelope') {
     envelopeBudget.createBudget(meta, categories, months);
+    const blankSheet = (meta as { blankSheet?: string }).blankSheet;
+    if (blankSheet) {
+      cardTracking.createBlankCardCells(
+        blankSheet,
+        cardTracking.getOnBudgetCreditCardIds(),
+      );
+    }
   }
 
   // Only months that don't already exist need to be created and seeded.
@@ -444,6 +459,8 @@ export async function createBudget(months) {
     } else {
       trackingBudget.createSummary(groups, sheetName);
     }
+
+    cardTracking.createMonthCardCells(sheetName, prevSheetName, month);
 
     meta.createdMonths.add(month);
   });

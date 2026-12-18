@@ -14,6 +14,7 @@ import type { CategoryEntity, CategoryGroupEntity } from '#types/models';
 
 import * as actions from './actions';
 import * as budget from './base';
+import { cardReservedValues } from './card-tracking';
 import * as cleanupGroupActions from './cleanup-groups';
 import * as cleanupActions from './cleanup-template';
 import * as goalActions from './goal-template';
@@ -336,6 +337,8 @@ async function envelopeBudgetMonth({ month }: { month: string }) {
     }
   }
 
+  values = values.concat(cardReservedValues(sheetName));
+
   return values;
 }
 
@@ -381,6 +384,8 @@ async function trackingBudgetMonth({ month }: { month: string }) {
       }
     }
   }
+
+  values = values.concat(cardReservedValues(sheetName));
 
   return values;
 }

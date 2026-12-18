@@ -13,6 +13,7 @@ import type { DragState, OnDropCallback } from '#components/sort';
 import { Row } from '#components/table';
 import { useLocalPref } from '#hooks/useLocalPref';
 
+import { CardPayments } from './CardPayments';
 import { ExpenseCategory } from './ExpenseCategory';
 import { ExpenseGroup } from './ExpenseGroup';
 import { IncomeCategory } from './IncomeCategory';
@@ -31,6 +32,7 @@ type BudgetItem =
       value: CategoryEntity;
       group: CategoryGroupEntity;
     }
+  | { type: 'card-payments' }
   | { type: 'income-separator' }
   | { type: 'income-group'; value: CategoryGroupEntity }
   | { type: 'income-category'; value: CategoryEntity };
@@ -127,6 +129,8 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
       if (isAddingGroup) {
         items.push({ type: 'new-group' });
       }
+
+      items.push({ type: 'card-payments' });
 
       if (incomeGroup) {
         const incomeCategoryItems: BudgetItem[] = [
@@ -325,6 +329,9 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
                 />
               );
               break;
+            case 'card-payments':
+              content = <CardPayments />;
+              break;
             case 'income-separator':
               content = (
                 <View
@@ -384,7 +391,9 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
                   ? item.value.id
                   : item.type === 'income-separator'
                     ? 'separator'
-                    : idx
+                    : item.type === 'card-payments'
+                      ? 'card-payments'
+                      : idx
               }
               value={pos}
             >
