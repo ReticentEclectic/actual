@@ -6,7 +6,18 @@ import * as monthUtils from '#shared/months';
 import { safeNumber } from '#shared/util';
 
 import { createCategory as createCategoryFromBase } from './base';
-import { flatten2, number, sumAmounts, unflatten2 } from './util';
+import {
+  excludedCategoryOverspend,
+  unfundedCategoryCellName,
+} from './card-tracking';
+import {
+  flatten2,
+  flatten3,
+  number,
+  sumAmounts,
+  unflatten2,
+  unflatten3,
+} from './util';
 
 function getBlankSheet(months) {
   const blankMonth = monthUtils.prevMonth(months[0]);
@@ -128,20 +139,20 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
 
   sheet.get().createDynamic(sheetName, 'last-month-overspent', {
     initialValue: 0,
-    dependencies: flatten2(
+    dependencies: flatten3(
       expenseCategories.map(cat => [
         `${prevSheetName}!leftover-${cat.id}`,
         `${prevSheetName}!carryover-${cat.id}`,
+        `${prevSheetName}!${unfundedCategoryCellName(cat.id)}`,
       ]),
     ),
     run: (...data) => {
-      data = unflatten2(data);
+      data = unflatten3(data);
       return safeNumber(
-        data.reduce((total, [leftover, carryover]) => {
-          if (carryover) {
-            return total;
-          }
-          return total + Math.min(0, number(leftover));
+        data.reduce((total, [leftover, carryover, unfunded]) => {
+          return (
+            total + excludedCategoryOverspend(leftover, carryover, unfunded)
+          );
         }, 0),
       );
     },
@@ -260,6 +271,7 @@ export function handleCategoryChange(months, oldValue, newValue) {
         [
           `${prevSheetName}!leftover-${cat.id}`,
           `${prevSheetName}!carryover-${cat.id}`,
+          `${prevSheetName}!${unfundedCategoryCellName(cat.id)}`,
         ],
       ]);
     }

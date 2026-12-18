@@ -1,4 +1,9 @@
-import { computeFundedCardSpend, computeReservedToPay } from './card-tracking';
+import {
+  computeFundedCardSpend,
+  computeReservedToPay,
+  computeUnfundedDebt,
+  excludedCategoryOverspend,
+} from './card-tracking';
 
 function funded(
   categories: Parameters<typeof computeFundedCardSpend>[0],
@@ -7,6 +12,17 @@ function funded(
   return Object.fromEntries(
     computeFundedCardSpend(categories, tracked).fundedByAccount,
   );
+}
+
+function unfunded(
+  categories: Parameters<typeof computeFundedCardSpend>[0],
+  tracked: string[],
+) {
+  const result = computeFundedCardSpend(categories, tracked);
+  return {
+    accounts: Object.fromEntries(result.unfundedByAccount),
+    categories: Object.fromEntries(result.unfundedByCategory),
+  };
 }
 
 describe('computeFundedCardSpend', () => {
@@ -190,6 +206,122 @@ describe('computeFundedCardSpend', () => {
         ['card'],
       ),
     ).toEqual({ card: 0 });
+  });
+});
+
+describe('computeFundedCardSpend unfunded slice', () => {
+  it('records fully unfunded spend when the category has no capacity', () => {
+    expect(
+      unfunded(
+        [
+          {
+            categoryId: 'tech',
+            budgeted: 0,
+            carryIn: 0,
+            spendByAccount: { card: -350000 },
+          },
+        ],
+        ['card'],
+      ),
+    ).toEqual({
+      accounts: { card: 350000 },
+      categories: { tech: 350000 },
+    });
+  });
+
+  it('splits funded reserved from unfunded overspend', () => {
+    expect(
+      unfunded(
+        [
+          {
+            categoryId: 'clothes',
+            budgeted: 10000,
+            carryIn: 0,
+            spendByAccount: { card: -15000 },
+          },
+        ],
+        ['card'],
+      ),
+    ).toEqual({
+      accounts: { card: 5000 },
+      categories: { clothes: 5000 },
+    });
+    expect(
+      funded(
+        [
+          {
+            categoryId: 'clothes',
+            budgeted: 10000,
+            carryIn: 0,
+            spendByAccount: { card: -15000 },
+          },
+        ],
+        ['card'],
+      ),
+    ).toEqual({ card: 10000 });
+  });
+
+  it('leaves checking overspend unfunded-free so it can take To Budget', () => {
+    expect(
+      unfunded(
+        [
+          {
+            categoryId: 'food',
+            budgeted: 10000,
+            carryIn: 0,
+            spendByAccount: { checking: -12000, card: -1000 },
+          },
+        ],
+        ['card'],
+      ),
+    ).toEqual({
+      accounts: { card: 1000 },
+      categories: { food: 1000 },
+    });
+  });
+
+  it('does not record unfunded spend on tracking-off cards', () => {
+    expect(
+      unfunded(
+        [
+          {
+            categoryId: 'tech',
+            budgeted: 0,
+            carryIn: 0,
+            spendByAccount: { card: -350000 },
+          },
+        ],
+        [],
+      ),
+    ).toEqual({ accounts: {}, categories: {} });
+  });
+});
+
+describe('excludedCategoryOverspend', () => {
+  it('cancels tracked-card unfunded overspend out of next month To Budget', () => {
+    expect(excludedCategoryOverspend(-350000, false, 350000)).toBe(0);
+    expect(excludedCategoryOverspend(-5000, false, 5000)).toBe(0);
+  });
+
+  it('still takes To Budget for leftover that is not unfunded card spend', () => {
+    expect(excludedCategoryOverspend(-3000, false, 1000)).toBe(-2000);
+    expect(excludedCategoryOverspend(-350000, false, 0)).toBe(-350000);
+  });
+
+  it('leaves Rollover categories out of last-month-overspent', () => {
+    expect(excludedCategoryOverspend(-350000, true, 350000)).toBe(0);
+    expect(excludedCategoryOverspend(-5000, true, 0)).toBe(0);
+  });
+});
+
+describe('computeUnfundedDebt', () => {
+  it('adds this month unfunded spend to last month debt', () => {
+    expect(computeUnfundedDebt(350000, 0)).toBe(350000);
+    expect(computeUnfundedDebt(5000, 350000)).toBe(355000);
+  });
+
+  it('clamps at zero', () => {
+    expect(computeUnfundedDebt(0, 0)).toBe(0);
   });
 });
 

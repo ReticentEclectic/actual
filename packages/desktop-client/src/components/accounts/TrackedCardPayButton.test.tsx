@@ -34,7 +34,10 @@ function account(
 describe('TrackedCardPayButton', () => {
   beforeEach(() => {
     dispatch.mockClear();
-    sheetValues = { 'card-reserved-visa': 4000 };
+    sheetValues = {
+      'card-reserved-visa': 4000,
+      'card-debt-visa': 350000,
+    };
   });
 
   it('shows reserved-to-pay and a Pay button on a tracked card', () => {
@@ -49,6 +52,8 @@ describe('TrackedCardPayButton', () => {
     expect(screen.getByText('Reserved to pay')).toBeInTheDocument();
     expect(screen.getByTestId('pay-tracked-card')).toBeInTheDocument();
     expect(screen.getByTestId('card-reserved-to-pay-visa')).toBeInTheDocument();
+    expect(screen.getByText('Unfunded debt')).toBeInTheDocument();
+    expect(screen.getByTestId('card-unfunded-debt-visa')).toBeInTheDocument();
   });
 
   it('hides the CTA when tracking is off', () => {
@@ -62,6 +67,7 @@ describe('TrackedCardPayButton', () => {
 
     expect(screen.queryByTestId('pay-tracked-card')).not.toBeInTheDocument();
     expect(screen.queryByText('Reserved to pay')).not.toBeInTheDocument();
+    expect(screen.queryByText('Unfunded debt')).not.toBeInTheDocument();
   });
 
   it('hides the CTA on a closed tracked card', () => {

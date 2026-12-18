@@ -57,6 +57,34 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
           )}
         </CellValue>
       </Text>
+      <Text
+        style={{
+          borderRadius: 4,
+          padding: '4px 6px',
+          color: theme.pillText,
+          backgroundColor: theme.pillBackground,
+        }}
+      >
+        <Trans>Unfunded debt</Trans>{' '}
+        <CellValue<'envelope-budget' | 'tracking-budget', 'card-debt'>
+          binding={bindings.cardDebt(account.id)}
+          type="financial"
+        >
+          {props => (
+            <CellValueText
+              {...props}
+              data-testid={`card-unfunded-debt-${account.id}`}
+              style={{
+                fontWeight: 600,
+                color:
+                  typeof props.value === 'number' && props.value > 0
+                    ? theme.errorText
+                    : undefined,
+              }}
+            />
+          )}
+        </CellValue>
+      </Text>
       <Button
         variant="primary"
         data-testid="pay-tracked-card"

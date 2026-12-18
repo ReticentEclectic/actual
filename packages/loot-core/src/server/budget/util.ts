@@ -22,3 +22,17 @@ export function unflatten2<T>(arr: T[]): Array<[T, T | undefined]> {
   }
   return res;
 }
+
+export function flatten3<T>(arr: T[][]): T[] {
+  return Array.prototype.concat.apply([], arr);
+}
+
+export function unflatten3<T>(
+  arr: T[],
+): Array<[T, T | undefined, T | undefined]> {
+  const res: Array<[T, T | undefined, T | undefined]> = [];
+  for (let i = 0; i < arr.length; i += 3) {
+    res.push([arr[i], arr[i + 1], arr[i + 2]]);
+  }
+  return res;
+}
