@@ -93,6 +93,19 @@ export function AccountRow({ account, isClosed }: AccountRowProps) {
             }),
           ),
       },
+      {
+        name: 'account-type',
+        text: t('Set account type'),
+        onClick: () =>
+          dispatch(
+            pushModal({
+              modal: {
+                name: 'edit-account-type',
+                options: { accountId: account.id },
+              },
+            }),
+          ),
+      },
     ],
   });
 

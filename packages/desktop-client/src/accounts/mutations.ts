@@ -60,6 +60,7 @@ type CreateAccountPayload = {
   name: string;
   balance: number;
   offBudget: boolean;
+  type?: string;
   accountGroupId?: AccountGroupEntity['id'] | null;
   newAccountGroupName?: AccountGroupEntity['name'];
 };
@@ -74,6 +75,7 @@ export function useCreateAccountMutation() {
       name,
       balance,
       offBudget,
+      type,
       accountGroupId,
       newAccountGroupName,
     }: CreateAccountPayload) => {
@@ -81,6 +83,7 @@ export function useCreateAccountMutation() {
         name,
         balance,
         offBudget,
+        type,
         accountGroupId,
         newAccountGroupName,
       });
