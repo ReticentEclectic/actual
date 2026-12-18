@@ -304,6 +304,8 @@ export function triggerBudgetChanges(oldValues, newValues) {
           if (table === budgetTable) {
             handleBudgetChange(newValue);
           }
+        } else if (table === 'card_payment_budgets') {
+          cardTracking.handleCardPaymentBudgetChange(newValue);
         } else if (table === 'transactions') {
           const changed = new Set(
             Object.keys(getChangedValues(oldValue || {}, newValue) || {}),

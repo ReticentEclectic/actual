@@ -201,6 +201,16 @@ export const schema = {
     goal: f('integer'),
     long_goal: f('integer'),
   },
+  /**
+   * Planned payment Available (extra principal) assigned on the budget
+   * Card payments surface. Funded amounts are sheet-computed, not stored.
+   */
+  card_payment_budgets: {
+    id: f('id'),
+    month: f('integer', { required: true }),
+    account: f('id', { ref: 'accounts', required: true }),
+    amount: f('integer', { default: 0 }),
+  },
   dashboard_pages: {
     id: f('id'),
     name: f('string'),

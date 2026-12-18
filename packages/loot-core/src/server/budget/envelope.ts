@@ -179,11 +179,15 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
 
   sheet.get().createDynamic(sheetName, 'total-budgeted', {
     initialValue: 0,
-    dependencies: groups
-      .filter(group => !group.is_income)
-      .map(group => `group-budget-${group.id}`),
+    dependencies: [
+      ...groups
+        .filter(group => !group.is_income)
+        .map(group => `group-budget-${group.id}`),
+      // Planned card payment assigns (extra principal) consume To Budget
+      'card-group-planned',
+    ],
     run: (...amounts) => {
-      // Negate budgeted amount
+      // Negate budgeted amount (includes Card payments Planned)
       return -sumAmounts(...amounts);
     },
   });

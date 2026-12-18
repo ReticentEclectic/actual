@@ -96,6 +96,15 @@ export type Modal =
       };
     }
   | {
+      name: 'card-payment-menu';
+      options: {
+        accountId: AccountEntity['id'];
+        accountName: string;
+        month: string;
+        onUpdateBudget: (amount: number) => void;
+      };
+    }
+  | {
       name: 'account-group-menu';
       options: {
         groupId: AccountGroupEntity['id'];

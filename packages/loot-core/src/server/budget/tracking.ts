@@ -96,7 +96,11 @@ export function createSummary(groups, sheetName) {
 
   sheet.get().createDynamic(sheetName, 'total-budgeted', {
     initialValue: 0,
-    dependencies: expenseGroups.map(group => `group-budget-${group.id}`),
+    dependencies: [
+      ...expenseGroups.map(group => `group-budget-${group.id}`),
+      // Planned card payment assigns (extra principal)
+      'card-group-planned',
+    ],
     run: sumAmounts,
   });
 

@@ -207,10 +207,14 @@ export const envelopeBudget = {
 
   cardReserved: envelopeParametrizedField('card-reserved'),
   cardFunded: envelopeParametrizedField('card-funded'),
+  cardPlanned: envelopeParametrizedField('card-planned'),
+  cardFundedRemaining: envelopeParametrizedField('card-funded-remaining'),
+  cardPlannedRemaining: envelopeParametrizedField('card-planned-remaining'),
   cardPaid: envelopeParametrizedField('card-paid'),
   cardUnfunded: envelopeParametrizedField('card-unfunded'),
   cardDebt: envelopeParametrizedField('card-debt'),
   cardGroupReserved: 'card-group-reserved',
+  cardGroupPlanned: 'card-group-planned',
 } satisfies BudgetType<'envelope-budget'>;
 
 export const trackingBudget = {
@@ -238,8 +242,12 @@ export const trackingBudget = {
 
   cardReserved: trackingParametrizedField('card-reserved'),
   cardFunded: trackingParametrizedField('card-funded'),
+  cardPlanned: trackingParametrizedField('card-planned'),
+  cardFundedRemaining: trackingParametrizedField('card-funded-remaining'),
+  cardPlannedRemaining: trackingParametrizedField('card-planned-remaining'),
   cardPaid: trackingParametrizedField('card-paid'),
   cardUnfunded: trackingParametrizedField('card-unfunded'),
   cardDebt: trackingParametrizedField('card-debt'),
   cardGroupReserved: 'card-group-reserved',
+  cardGroupPlanned: 'card-group-planned',
 } satisfies BudgetType<'tracking-budget'>;

@@ -10,14 +10,19 @@ import { isCreditCardTrackingEnabled } from '@actual-app/core/shared/account-tra
 import * as monthUtils from '@actual-app/core/shared/months';
 import type { AccountEntity } from '@actual-app/core/types/models';
 
+import { makeAmountGrey } from '#components/budget/util';
 import { CellValue, CellValueText } from '#components/spreadsheet/CellValue';
-import { Field, Row } from '#components/table';
+import { Field, Row, SheetCell } from '#components/table';
 import { useAccounts } from '#hooks/useAccounts';
+import { useFormat } from '#hooks/useFormat';
 import { useGlobalPref } from '#hooks/useGlobalPref';
 import { useSyncedPref } from '#hooks/useSyncedPref';
+import type { Binding } from '#spreadsheet';
 import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
 import { RenderMonths } from './RenderMonths';
+
+type BudgetSheet = 'envelope-budget' | 'tracking-budget';
 
 export function useTrackedCreditCards(): AccountEntity[] {
   const { data: accounts = [] } = useAccounts();
@@ -70,16 +75,56 @@ function CardGroupReservedAmount() {
   );
 }
 
+function CardGroupPlannedAmount() {
+  const [budgetType] = useSyncedPref('budgetType');
+  const bindings = cardBindings(budgetType);
+
+  return (
+    <CellValue<'envelope-budget' | 'tracking-budget', 'card-group-planned'>
+      binding={bindings.cardGroupPlanned}
+      type="financial"
+    >
+      {props => (
+        <CellValueText
+          {...props}
+          data-testid="card-group-planned"
+          style={{
+            fontWeight: 600,
+            ...makeAmountGrey(props.value),
+            ...styles.tnum,
+          }}
+        />
+      )}
+    </CellValue>
+  );
+}
+
 function CardPaymentsMonth({
   month,
   accountId,
   isGroup = false,
+  editing = false,
+  onEdit,
+  onBudgetAction,
 }: {
   month: string;
   accountId?: AccountEntity['id'];
   isGroup?: boolean;
+  editing?: boolean;
+  onEdit?: (id: AccountEntity['id'] | null, month?: string) => void;
+  onBudgetAction?: (month: string, action: string, arg: unknown) => void;
 }) {
   const { t } = useTranslation();
+  const format = useFormat();
+  const [budgetType] = useSyncedPref('budgetType');
+
+  const plannedBinding: Binding<BudgetSheet, 'card-planned'> | undefined =
+    accountId
+      ? budgetType === 'tracking'
+        ? trackingBudget.cardPlanned(accountId)
+        : envelopeBudget.cardPlanned(accountId)
+      : undefined;
+
   return (
     <View
       style={{
@@ -94,7 +139,72 @@ function CardPaymentsMonth({
             : theme.budgetOtherMonth,
       }}
     >
-      <Field name="budgeted" width="flex" />
+      {isGroup ? (
+        <Field
+          name="budgeted"
+          width="flex"
+          style={{
+            fontWeight: 600,
+            textAlign: 'right',
+            ...styles.tnum,
+          }}
+        >
+          <Tooltip
+            content={t('Extra principal assigned to tracked cards')}
+            placement="bottom end"
+            style={{ ...styles.tooltip, lineHeight: 1.5, padding: '6px 10px' }}
+          >
+            <CardGroupPlannedAmount />
+          </Tooltip>
+        </Field>
+      ) : (
+        plannedBinding &&
+        accountId &&
+        onEdit &&
+        onBudgetAction && (
+          <SheetCell<BudgetSheet, 'card-planned'>
+            name="budget"
+            exposed={editing}
+            focused={editing}
+            width="flex"
+            onExpose={() => onEdit(accountId, month)}
+            style={{ ...(editing && { zIndex: 100 }), ...styles.tnum }}
+            textAlign="right"
+            valueStyle={{
+              cursor: 'default',
+              margin: 1,
+              padding: '0 4px',
+              borderRadius: 4,
+              ':hover': {
+                boxShadow: 'inset 0 0 0 1px ' + theme.pageTextSubdued,
+                backgroundColor: theme.budgetCurrentMonth,
+              },
+            }}
+            valueProps={{
+              binding: plannedBinding,
+              type: 'financial',
+              getValueStyle: makeAmountGrey,
+              formatExpr: format.forEdit,
+              unformatExpr: format.fromEdit,
+            }}
+            inputProps={{
+              onBlur: () => {
+                onEdit(null);
+              },
+              style: {
+                backgroundColor: theme.budgetCurrentMonth,
+              },
+              'data-testid': `card-planned-input-${accountId}`,
+            }}
+            onSave={(parsedIntegerAmount: number | null) => {
+              onBudgetAction(month, 'card-planned-amount', {
+                account: accountId,
+                amount: parsedIntegerAmount ?? 0,
+              });
+            }}
+          />
+        )
+      )}
       <Field name="spent" width="flex" />
       <Field
         name="balance"
@@ -109,7 +219,7 @@ function CardPaymentsMonth({
           content={
             isGroup
               ? t('Money reserved to pay tracked credit cards')
-              : t('Reserved to pay this card')
+              : t('Reserved to pay this card (Funded + Planned)')
           }
           placement="bottom end"
           style={{ ...styles.tooltip, lineHeight: 1.5, padding: '6px 10px' }}
@@ -153,7 +263,17 @@ function CardPaymentsSidebar({
   );
 }
 
-export function CardPayments() {
+type CardPaymentsProps = {
+  editingCell?: { id: string; cell: string } | null;
+  onEditMonth?: (id: AccountEntity['id'] | null, month?: string) => void;
+  onBudgetAction?: (month: string, action: string, arg: unknown) => void;
+};
+
+export function CardPayments({
+  editingCell = null,
+  onEditMonth,
+  onBudgetAction,
+}: CardPaymentsProps) {
   const cards = useTrackedCreditCards();
   if (cards.length === 0) {
     return null;
@@ -178,11 +298,22 @@ export function CardPayments() {
           key={card.id}
           collapsed
           style={{ backgroundColor: theme.budgetCurrentMonth }}
+          data-testid={`card-payment-${card.id}`}
         >
           <CardPaymentsSidebar name={card.name} />
           <RenderMonths>
             {({ month }) => (
-              <CardPaymentsMonth month={month} accountId={card.id} />
+              <CardPaymentsMonth
+                month={month}
+                accountId={card.id}
+                editing={
+                  !!editingCell &&
+                  editingCell.id === card.id &&
+                  editingCell.cell === month
+                }
+                onEdit={onEditMonth}
+                onBudgetAction={onBudgetAction}
+              />
             )}
           </RenderMonths>
         </Row>

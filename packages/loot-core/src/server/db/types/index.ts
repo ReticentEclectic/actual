@@ -240,6 +240,14 @@ export type DbZeroBudget = {
   long_goal: number;
 };
 
+/** Planned payment Available assign for a tracked card / month. */
+export type DbCardPaymentBudget = {
+  id: string;
+  month: number;
+  account: string;
+  amount: number;
+};
+
 export type DbTransactionFilter = {
   id: string;
   name: string;

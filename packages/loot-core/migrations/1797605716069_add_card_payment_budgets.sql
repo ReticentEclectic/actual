@@ -1,0 +1,10 @@
+BEGIN TRANSACTION;
+
+CREATE TABLE IF NOT EXISTS card_payment_budgets (
+  id TEXT PRIMARY KEY,
+  month INTEGER,
+  account TEXT,
+  amount INTEGER DEFAULT 0
+);
+
+COMMIT;

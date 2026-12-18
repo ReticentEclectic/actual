@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { send } from '@actual-app/core/platform/client/connection';
 import type { IntegerAmount } from '@actual-app/core/shared/util';
 import type {
+  AccountEntity,
   CategoryEntity,
   CategoryGroupEntity,
 } from '@actual-app/core/types/models';
@@ -619,6 +620,14 @@ type ApplyBudgetActionPayload =
       };
     }
   | {
+      type: 'card-planned-amount';
+      month: string;
+      args: {
+        account: AccountEntity['id'];
+        amount: number;
+      };
+    }
+  | {
       type: 'copy-last';
       month: string;
       args?: never;
@@ -826,6 +835,13 @@ export function useBudgetActions() {
           await send('budget/budget-amount', {
             month,
             category: args.category,
+            amount: args.amount,
+          });
+          return null;
+        case 'card-planned-amount':
+          await send('budget/card-planned-amount', {
+            month,
+            account: args.account,
             amount: args.amount,
           });
           return null;

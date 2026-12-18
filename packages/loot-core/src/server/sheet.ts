@@ -263,6 +263,22 @@ export async function loadUserBudgets(db: typeof DbModule): Promise<void> {
         sheet.set(`${sheetName}!buffered`, budgetMonth.buffered);
       }
     }
+
+    // Planned payment Available assigns (budget Card payments)
+    const cardPaymentBudgets = await db.all<{
+      month: number;
+      account: string;
+      amount: number;
+    }>('SELECT * FROM card_payment_budgets');
+    for (const planned of cardPaymentBudgets) {
+      if (planned.month && planned.account) {
+        const sheetName = `budget${planned.month}`;
+        sheet.set(
+          `${sheetName}!card-planned-${planned.account}`,
+          planned.amount || 0,
+        );
+      }
+    }
   } finally {
     // The query above runs inside the transaction, so a failure would
     // otherwise leave it open and wedge the spreadsheet for the session.
