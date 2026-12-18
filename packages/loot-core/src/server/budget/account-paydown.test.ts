@@ -91,7 +91,7 @@ async function payCard(amount: number, date = '2017-01-15') {
 }
 
 describe('account paydown and extra payment', () => {
-  it('shows Funded vs Planned remaining and reduces unfunded only after reserved', async () => {
+  it('shows Funded vs Planned remaining and follows uncovered balance when paying', async () => {
     await setupEnvelopeBudget();
     await setBudget({ category: 'clothes', month, amount: 10000 });
     await sheet.waitOnSpreadsheet();
@@ -121,22 +121,22 @@ describe('account paydown and extra payment', () => {
     expect(sheet.getCellValue(jan, 'card-funded-remaining-card')).toBe(4000);
     expect(sheet.getCellValue(jan, 'card-planned-remaining-card')).toBe(2500);
     expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(6500);
-    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(350000);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(347500);
 
     await payCard(6500);
     expect(sheet.getCellValue(jan, 'card-funded-remaining-card')).toBe(0);
     expect(sheet.getCellValue(jan, 'card-planned-remaining-card')).toBe(0);
     expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
-    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(350000);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(347500);
     expect(sheet.getCellValue(jan, 'to-budget')).toBe(toBudgetBeforePay);
 
     await payCard(50000, '2017-01-16');
-    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(300000);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(297500);
     expect(sheet.getCellValue(jan, 'to-budget')).toBe(toBudgetBeforePay);
     expect(sheet.getCellValue(jan, 'leftover-tech')).toBe(-350000);
   });
 
-  it('carries reduced unfunded debt into the next month', async () => {
+  it('carries reduced Uncovered into the next month', async () => {
     await setupEnvelopeBudget();
     await db.insertTransaction({
       date: '2017-01-12',
@@ -152,7 +152,7 @@ describe('account paydown and extra payment', () => {
     expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(0);
   });
 
-  it('floors unfunded at zero when extra payment exceeds remaining debt', async () => {
+  it('floors Uncovered at zero when extra payment exceeds remaining uncovered', async () => {
     await setupEnvelopeBudget();
     await db.insertTransaction({
       date: '2017-01-12',
@@ -173,7 +173,7 @@ describe('account paydown and extra payment', () => {
         amount: 1000,
         date: '2017-01-16',
       }),
-    ).rejects.toThrow('reserved plus unfunded');
+    ).rejects.toThrow('reserved plus uncovered');
   });
 
   it('does not consume To Budget when storing a paydown plan', async () => {
@@ -266,7 +266,7 @@ describe('account paydown with tracking off', () => {
     ).rejects.toThrow('tracked on-budget credit cards');
   });
 
-  it('does not create unfunded debt from an extra transfer when tracking is off', async () => {
+  it('does not create Uncovered from an extra transfer when tracking is off', async () => {
     await setupEnvelopeBudget({ debtTracking: 0 });
     await db.insertTransaction({
       date: '2017-01-12',
@@ -330,7 +330,7 @@ describe('account paydown edge cases', () => {
     ).rejects.toThrow('YYYY-MM');
   });
 
-  it('upgrades an existing debt cell so extra payment reduces unfunded', async () => {
+  it('upgrades an existing debt cell so extra payment reduces Uncovered', async () => {
     await setupEnvelopeBudget();
     await db.insertTransaction({
       date: '2017-01-12',

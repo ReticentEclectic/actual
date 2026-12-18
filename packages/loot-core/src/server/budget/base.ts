@@ -491,6 +491,17 @@ export async function createBudget(months) {
         sheetName,
       );
     }
+  } else {
+    for (const month of months) {
+      if (monthsToCreate.includes(month)) {
+        continue;
+      }
+      const sheetName = monthUtils.sheetForMonth(month);
+      const prevSheetName = monthUtils.sheetForMonth(
+        monthUtils.prevMonth(month),
+      );
+      cardTracking.createMonthCardCells(sheetName, prevSheetName, month);
+    }
   }
 
   sheet.get().setMeta(meta);

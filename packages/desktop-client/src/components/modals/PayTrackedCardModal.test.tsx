@@ -83,7 +83,7 @@ describe('PayTrackedCardModal', () => {
     );
   });
 
-  it('does not submit when reserved and unfunded are both zero', async () => {
+  it('does not submit when reserved and uncovered are both zero', async () => {
     sheetValues = { 'card-reserved-visa': 0, 'card-debt-visa': 0 };
     const visa = account('Visa', { type: 'credit', debt_tracking: 1 });
     const checking = account('Checking', { type: 'checking' });
@@ -93,7 +93,7 @@ describe('PayTrackedCardModal', () => {
     expect(payCard).not.toHaveBeenCalled();
   });
 
-  it('pays unfunded debt when reserved is zero', async () => {
+  it('pays uncovered when reserved is zero', async () => {
     const user = userEvent.setup();
     sheetValues = { 'card-reserved-visa': 0, 'card-debt-visa': 5000 };
     const visa = account('Visa', { type: 'credit', debt_tracking: 1 });

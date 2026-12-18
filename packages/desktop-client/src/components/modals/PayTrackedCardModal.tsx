@@ -50,12 +50,12 @@ function PayTrackedCardForm({
     useSheetValue<'envelope-budget' | 'tracking-budget', 'card-reserved'>(
       bindings.cardReserved(accountId),
     ) ?? 0;
-  const unfunded =
+  const uncovered =
     useSheetValue<'envelope-budget' | 'tracking-budget', 'card-debt'>(
       bindings.cardDebt(accountId),
     ) ?? 0;
-  const maxPay = reserved + unfunded;
-  const suggested = defaultAmount ?? (reserved > 0 ? reserved : unfunded);
+  const maxPay = reserved + uncovered;
+  const suggested = defaultAmount ?? (reserved > 0 ? reserved : uncovered);
   const { mutate: payCard, isPending } = usePayTrackedCardMutation();
 
   const sourceAccounts = accounts.filter(
@@ -110,7 +110,7 @@ function PayTrackedCardForm({
       <Paragraph>
         <Trans>
           Pay this card. Payments spend reserved money first; anything extra
-          reduces unfunded debt.
+          reduces uncovered.
         </Trans>
       </Paragraph>
       <FormField style={{ marginBottom: spacing.lg }}>
@@ -156,7 +156,7 @@ function PayTrackedCardForm({
         </InitialFocus>
         {hasAmountError && (
           <FormError style={{ marginTop: spacing.sm }}>
-            <Trans>Enter an amount up to reserved plus unfunded debt</Trans>
+            <Trans>Enter an amount up to reserved plus uncovered</Trans>
           </FormError>
         )}
       </FormField>

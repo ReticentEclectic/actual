@@ -126,44 +126,16 @@ export function excludedCategoryOverspend(
 }
 
 /**
- * Payment dollars beyond Funded + Planned Available. Those extra
- * dollars pay down unfunded debt. Reserved leftovers stay non-negative.
+ * Uncovered is the card balance that Payment Available does not cover.
+ * Opening credits, income, extra payments, and refunds already sit in
+ * the balance, so they shrink Uncovered without a purchase-history tally.
  */
-export function computeExtraPaid({
-  paid,
-  funded,
-  planned,
-  prevFundedRemaining,
-  prevPlannedRemaining,
-}: {
-  paid: number;
-  funded: number;
-  planned: number;
-  prevFundedRemaining: number;
-  prevPlannedRemaining: number;
-}): number {
-  const reservedBefore =
-    number(prevFundedRemaining) +
-    number(funded) +
-    number(prevPlannedRemaining) +
-    number(planned);
-  return Math.max(0, number(paid) - reservedBefore);
-}
-
-/**
- * Running unfunded debt: this month's unfunded spend plus last month,
- * minus extra payments beyond reserved. Not clamped to the account
- * balance — opening credits can leave unfunded larger than |balance|.
- */
-export function computeUnfundedDebt(
-  thisMonthUnfunded: number,
-  prevDebt: number,
-  extraPaid = 0,
+export function computeUncoveredBalance(
+  balance: number,
+  paymentAvailable: number,
 ): number {
-  return Math.max(
-    0,
-    number(thisMonthUnfunded) + number(prevDebt) - number(extraPaid),
-  );
+  const owed = Math.max(0, -number(balance));
+  return Math.max(0, owed - number(paymentAvailable));
 }
 
 export const CARD_GROUP_RESERVED = 'card-group-reserved';
@@ -528,11 +500,28 @@ export function getReservedToPay(accountId: string, month: string): number {
   );
 }
 
-export function getUnfundedDebt(accountId: string, month: string): number {
+export function getUncoveredBalance(accountId: string, month: string): number {
   const sheetName = monthUtils.sheetForMonth(month);
   return number(
     sheet.get().getCellValue(sheetName, debtAccountCellName(accountId)),
   );
+}
+
+/**
+ * Account balance through the end of `month` (same sign as Actual:
+ * amount owed is negative). Parent split rows are skipped.
+ */
+export function getAccountBalanceThroughMonth(
+  accountId: string,
+  month: string,
+): number {
+  const { end } = monthUtils.bounds(month);
+  const row = db.firstSync<{ balance: number }>(
+    `SELECT SUM(amount) AS balance FROM transactions
+      WHERE acct = ? AND isParent = 0 AND tombstone = 0 AND date <= ?`,
+    [accountId, end],
+  );
+  return row?.balance || 0;
 }
 
 function monthFromTransactionDate(date: unknown): string | null {
@@ -720,39 +709,19 @@ function createAccountCells(
       safeNumber(number(fundedRemaining) + number(plannedRemaining)),
   });
 
-  // Recreate so existing months pick up extra-payment reduction.
+  // Recreate so existing months pick up uncovered-balance Uncovered.
   recreateDynamic(sheetName, debtAccountCellName(accountId), {
     initialValue: 0,
-    dependencies: [
-      unfundedAccountCellName(accountId),
-      `${prevSheetName}!${debtAccountCellName(accountId)}`,
-      fundedCellName(accountId),
-      plannedCellName(accountId),
-      paidCellName(accountId),
-      `${prevSheetName}!${fundedRemainingCellName(accountId)}`,
-      `${prevSheetName}!${plannedRemainingCellName(accountId)}`,
-    ],
-    run: (
-      unfunded: unknown,
-      prevDebt: unknown,
-      funded: unknown,
-      planned: unknown,
-      paid: unknown,
-      prevFundedRemaining: unknown,
-      prevPlannedRemaining: unknown,
-    ) => {
+    dependencies: [reservedCellName(accountId)],
+    run: (reserved: unknown) => {
       if (!getTrackedCreditCardIds().includes(accountId)) {
         return 0;
       }
-      const extraPaid = computeExtraPaid({
-        paid: number(paid),
-        funded: number(funded),
-        planned: number(planned),
-        prevFundedRemaining: number(prevFundedRemaining),
-        prevPlannedRemaining: number(prevPlannedRemaining),
-      });
       return safeNumber(
-        computeUnfundedDebt(number(unfunded), number(prevDebt), extraPaid),
+        computeUncoveredBalance(
+          getAccountBalanceThroughMonth(accountId, month),
+          number(reserved),
+        ),
       );
     },
   });
@@ -874,6 +843,24 @@ function recomputePaidCell(month: string, accountId: string) {
   }
 }
 
+function recomputeUncoveredFromMonth(accountId: string, fromMonth: string) {
+  const months = [
+    ...((sheet.get().meta() as SheetMeta).createdMonths || []),
+  ].sort();
+  for (const month of months) {
+    if (month < fromMonth) {
+      continue;
+    }
+    const name = resolveName(
+      monthUtils.sheetForMonth(month),
+      debtAccountCellName(accountId),
+    );
+    if (sheet.get().hasCell(name)) {
+      sheet.get().recompute(name);
+    }
+  }
+}
+
 export function ensureAccountCardCells(
   months: Iterable<string>,
   accountId: string,
@@ -955,13 +942,15 @@ export function handleCardAccountChange(
   }
 }
 
-const CARD_PAYMENT_FIELDS = new Set([
+const CARD_BALANCE_FIELDS = new Set([
   'date',
   'acct',
   'amount',
   'transferred_id',
   'tombstone',
   'isParent',
+  'is_parent',
+  'category',
 ]);
 
 export function handleCardTransactionChange(
@@ -974,7 +963,7 @@ export function handleCardTransactionChange(
   if (!transaction.acct) {
     return;
   }
-  if (![...changedFields].some(field => CARD_PAYMENT_FIELDS.has(field))) {
+  if (![...changedFields].some(field => CARD_BALANCE_FIELDS.has(field))) {
     return;
   }
 
@@ -984,6 +973,9 @@ export function handleCardTransactionChange(
   }
 
   recomputePaidCell(month, transaction.acct);
+  // Uncovered depends on the end-of-month balance, which sheet deps
+  // cannot see. A January purchase or credit also moves later months.
+  recomputeUncoveredFromMonth(transaction.acct, month);
 }
 
 export function handleCardCategoryChange(

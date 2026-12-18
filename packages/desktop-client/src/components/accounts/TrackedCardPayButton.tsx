@@ -105,7 +105,7 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
     useSheetValue<'envelope-budget' | 'tracking-budget', 'card-reserved'>(
       bindings.cardReserved(account.id),
     ) ?? 0;
-  const unfunded =
+  const uncovered =
     useSheetValue<'envelope-budget' | 'tracking-budget', 'card-debt'>(
       bindings.cardDebt(account.id),
     ) ?? 0;
@@ -133,7 +133,7 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
   const minimumPayment = meta?.minimum_payment ?? null;
   const hasPlan =
     (meta?.plan_monthly_extra ?? 0) > 0 || meta?.plan_target_month != null;
-  const canPay = reserved + unfunded > 0;
+  const canPay = reserved + uncovered > 0;
 
   const openPayModal = (defaultAmount?: number) => {
     dispatch(
@@ -165,9 +165,9 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
         }}
       >
         <MoneyPill
-          label={<Trans>Unfunded debt</Trans>}
+          label={<Trans>Uncovered</Trans>}
           binding={bindings.cardDebt(account.id)}
-          testId={`card-unfunded-debt-${account.id}`}
+          testId={`card-uncovered-${account.id}`}
           emphasizeDebt
         />
         <MoneyPill
@@ -252,17 +252,17 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
           data-testid="pay-tracked-card"
           aria-label={t('Pay card')}
           isDisabled={!canPay}
-          onPress={() => openPayModal(reserved > 0 ? reserved : unfunded)}
+          onPress={() => openPayModal(reserved > 0 ? reserved : uncovered)}
         >
           <Trans>Pay</Trans>
         </Button>
-        {unfunded > 0 && (
+        {uncovered > 0 && (
           <Button
             variant="normal"
-            data-testid="pay-tracked-card-unfunded"
-            onPress={() => openPayModal(reserved + unfunded)}
+            data-testid="pay-tracked-card-uncovered"
+            onPress={() => openPayModal(reserved + uncovered)}
           >
-            <Trans>Pay unfunded</Trans>
+            <Trans>Pay uncovered</Trans>
           </Button>
         )}
         {minimumPayment != null && minimumPayment > 0 && (
@@ -270,7 +270,7 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
             variant="normal"
             data-testid="pay-tracked-card-minimum"
             onPress={() =>
-              openPayModal(Math.min(minimumPayment, reserved + unfunded))
+              openPayModal(Math.min(minimumPayment, reserved + uncovered))
             }
           >
             <Trans>Pay minimum</Trans>

@@ -1,8 +1,7 @@
 import {
-  computeExtraPaid,
   computeFundedCardSpend,
   computeReservedToPay,
-  computeUnfundedDebt,
+  computeUncoveredBalance,
   excludedCategoryOverspend,
 } from './card-tracking';
 
@@ -315,46 +314,22 @@ describe('excludedCategoryOverspend', () => {
   });
 });
 
-describe('computeUnfundedDebt', () => {
-  it('adds this month unfunded spend to last month debt', () => {
-    expect(computeUnfundedDebt(350000, 0)).toBe(350000);
-    expect(computeUnfundedDebt(5000, 350000)).toBe(355000);
+describe('computeUncoveredBalance', () => {
+  it('is amount owed minus Payment Available', () => {
+    expect(computeUncoveredBalance(-350000, 0)).toBe(350000);
+    expect(computeUncoveredBalance(-15000, 10000)).toBe(5000);
+    expect(computeUncoveredBalance(-33728, 42544)).toBe(0);
   });
 
-  it('subtracts extra payments beyond reserved', () => {
-    expect(computeUnfundedDebt(5000, 0, 2000)).toBe(3000);
-    expect(computeUnfundedDebt(0, 5000, 5000)).toBe(0);
+  it('is zero when the card is in credit or fully covered', () => {
+    expect(computeUncoveredBalance(0, 0)).toBe(0);
+    expect(computeUncoveredBalance(100000, 0)).toBe(0);
+    expect(computeUncoveredBalance(-4000, 4000)).toBe(0);
   });
 
   it('clamps at zero', () => {
-    expect(computeUnfundedDebt(0, 0)).toBe(0);
-    expect(computeUnfundedDebt(1000, 0, 5000)).toBe(0);
-  });
-});
-
-describe('computeExtraPaid', () => {
-  it('is zero while payment stays within Funded plus Planned', () => {
-    expect(
-      computeExtraPaid({
-        paid: 4000,
-        funded: 4000,
-        planned: 0,
-        prevFundedRemaining: 0,
-        prevPlannedRemaining: 0,
-      }),
-    ).toBe(0);
-  });
-
-  it('counts payment beyond reserved as extra', () => {
-    expect(
-      computeExtraPaid({
-        paid: 7000,
-        funded: 4000,
-        planned: 1000,
-        prevFundedRemaining: 0,
-        prevPlannedRemaining: 0,
-      }),
-    ).toBe(2000);
+    expect(computeUncoveredBalance(-1000, 5000)).toBe(0);
+    expect(computeUncoveredBalance(25000, 0)).toBe(0);
   });
 });
 
