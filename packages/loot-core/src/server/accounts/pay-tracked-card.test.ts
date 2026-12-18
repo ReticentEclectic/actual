@@ -147,7 +147,7 @@ describe('account-pay-tracked-card', () => {
     expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(1500);
   });
 
-  it('rejects paying more than reserved plus unfunded debt', async () => {
+  it('rejects paying more than reserved plus uncovered', async () => {
     await setupTrackedCard();
 
     await expect(
@@ -157,10 +157,10 @@ describe('account-pay-tracked-card', () => {
         amount: 5000,
         date: '2017-01-15',
       }),
-    ).rejects.toThrow('reserved plus unfunded');
+    ).rejects.toThrow('reserved plus uncovered');
   });
 
-  it('pays unfunded debt after reserved is gone and reduces Unfunded', async () => {
+  it('pays uncovered after reserved is gone and reduces Uncovered', async () => {
     await setupTrackedCard();
     await db.insertCategory({
       id: 'tech',
@@ -200,7 +200,7 @@ describe('account-pay-tracked-card', () => {
     expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
   });
 
-  it('defaults to unfunded when reserved is zero', async () => {
+  it('defaults to uncovered when reserved is zero', async () => {
     await setupTrackedCard();
     await accountsApp.handlers['account-pay-tracked-card']({
       accountId: 'card',

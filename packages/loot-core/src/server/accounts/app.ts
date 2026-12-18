@@ -12,7 +12,7 @@ import {
 } from '#server/budget/card-account-meta';
 import {
   getReservedToPay,
-  getUnfundedDebt,
+  getUncoveredBalance,
 } from '#server/budget/card-tracking';
 import * as db from '#server/db';
 import {
@@ -857,15 +857,15 @@ async function payTrackedCard({
   const paymentDate = date || monthUtils.currentDay();
   const paymentMonth = monthUtils.getMonth(paymentDate);
   const reserved = getReservedToPay(accountId, paymentMonth);
-  const unfunded = getUnfundedDebt(accountId, paymentMonth);
-  const maxPay = reserved + unfunded;
-  const payAmount = amount ?? (reserved > 0 ? reserved : unfunded);
+  const uncovered = getUncoveredBalance(accountId, paymentMonth);
+  const maxPay = reserved + uncovered;
+  const payAmount = amount ?? (reserved > 0 ? reserved : uncovered);
 
   if (!Number.isInteger(payAmount) || payAmount <= 0) {
     throw new Error('Payment amount must be greater than zero.');
   }
   if (payAmount > maxPay) {
-    throw new Error('Payment cannot be more than reserved plus unfunded debt.');
+    throw new Error('Payment cannot be more than reserved plus uncovered.');
   }
 
   const transferPayee = await db.first<Pick<db.DbPayee, 'id'>>(

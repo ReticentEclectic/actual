@@ -51,7 +51,7 @@ describe('TrackedCardPayButton', () => {
     };
   });
 
-  it('shows unfunded debt, payment Available, Funded vs Planned, and pay CTAs', () => {
+  it('shows uncovered, payment Available, Funded vs Planned, and pay CTAs', () => {
     render(
       <TestProviders>
         <TrackedCardPayButton
@@ -60,20 +60,22 @@ describe('TrackedCardPayButton', () => {
       </TestProviders>,
     );
 
-    expect(screen.getByText('Unfunded debt')).toBeInTheDocument();
+    expect(screen.getByText('Uncovered')).toBeInTheDocument();
     expect(screen.getByText('Payment Available')).toBeInTheDocument();
     expect(screen.getByText('Funded')).toBeInTheDocument();
     expect(screen.getByText('Planned')).toBeInTheDocument();
     expect(screen.getByTestId('pay-tracked-card')).toBeInTheDocument();
     expect(screen.getByTestId('card-reserved-to-pay-visa')).toBeInTheDocument();
-    expect(screen.getByTestId('card-unfunded-debt-visa')).toBeInTheDocument();
+    expect(screen.getByTestId('card-uncovered-visa')).toBeInTheDocument();
     expect(
       screen.getByTestId('card-funded-remaining-visa'),
     ).toBeInTheDocument();
     expect(
       screen.getByTestId('card-planned-remaining-visa'),
     ).toBeInTheDocument();
-    expect(screen.getByTestId('pay-tracked-card-unfunded')).toBeInTheDocument();
+    expect(
+      screen.getByTestId('pay-tracked-card-uncovered'),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('card-paydown-plan')).toBeInTheDocument();
     expect(screen.queryByText('Budgeted')).not.toBeInTheDocument();
   });
@@ -89,7 +91,7 @@ describe('TrackedCardPayButton', () => {
 
     expect(screen.queryByTestId('pay-tracked-card')).not.toBeInTheDocument();
     expect(screen.queryByText('Payment Available')).not.toBeInTheDocument();
-    expect(screen.queryByText('Unfunded debt')).not.toBeInTheDocument();
+    expect(screen.queryByText('Uncovered')).not.toBeInTheDocument();
     expect(screen.queryByTestId('card-paydown-plan')).not.toBeInTheDocument();
   });
 
@@ -131,7 +133,7 @@ describe('TrackedCardPayButton', () => {
     );
   });
 
-  it('opens pay unfunded with reserved plus unfunded', async () => {
+  it('opens pay uncovered with reserved plus uncovered', async () => {
     const user = userEvent.setup();
     render(
       <TestProviders>
@@ -141,7 +143,7 @@ describe('TrackedCardPayButton', () => {
       </TestProviders>,
     );
 
-    await user.click(screen.getByTestId('pay-tracked-card-unfunded'));
+    await user.click(screen.getByTestId('pay-tracked-card-uncovered'));
 
     expect(dispatch).toHaveBeenCalledWith(
       pushModal({
@@ -153,7 +155,7 @@ describe('TrackedCardPayButton', () => {
     );
   });
 
-  it('hides pay unfunded when there is no unfunded debt', () => {
+  it('hides pay uncovered when there is no uncovered balance', () => {
     sheetValues['card-debt-visa'] = 0;
     render(
       <TestProviders>
@@ -164,7 +166,7 @@ describe('TrackedCardPayButton', () => {
     );
 
     expect(
-      screen.queryByTestId('pay-tracked-card-unfunded'),
+      screen.queryByTestId('pay-tracked-card-uncovered'),
     ).not.toBeInTheDocument();
   });
 
