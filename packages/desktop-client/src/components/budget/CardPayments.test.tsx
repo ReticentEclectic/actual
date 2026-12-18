@@ -34,7 +34,18 @@ function account(
   return { ...generateAccount(name), id: name.toLowerCase(), ...overrides };
 }
 
-function renderCards(accounts: AccountEntity[]) {
+function renderCards(
+  accounts: AccountEntity[],
+  {
+    onBudgetAction = vi.fn(),
+    onEditMonth = vi.fn(),
+    editingCell = null,
+  }: {
+    onBudgetAction?: (month: string, action: string, arg: unknown) => void;
+    onEditMonth?: (id: string | null, month?: string) => void;
+    editingCell?: { id: string; cell: string } | null;
+  } = {},
+) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(accountQueries.list().queryKey, accounts);
   const store = configureTestAppStore({ queryClient });
@@ -50,17 +61,25 @@ function renderCards(accounts: AccountEntity[]) {
         monthBounds={{ start: '2017-01', end: '2017-01' }}
         type="envelope"
       >
-        <CardPayments />
+        <CardPayments
+          editingCell={editingCell}
+          onEditMonth={onEditMonth}
+          onBudgetAction={onBudgetAction}
+        />
       </MonthsProvider>
     </TestProviders>,
   );
+
+  return { onBudgetAction, onEditMonth };
 }
 
 describe('CardPayments', () => {
   beforeEach(() => {
     sheetValues = {
       'card-reserved-visa': 4000,
+      'card-planned-visa': 2500,
       'card-group-reserved': 4000,
+      'card-group-planned': 2500,
     };
   });
 
@@ -76,7 +95,18 @@ describe('CardPayments', () => {
     );
     expect(screen.getByText('Visa')).toBeInTheDocument();
     expect(screen.getByTestId('card-reserved-visa')).toBeInTheDocument();
+    expect(screen.getByTestId('card-group-planned')).toBeInTheDocument();
     expect(screen.queryByText('Checking')).not.toBeInTheDocument();
+  });
+
+  it('shows an editable Planned input when the Budgeted cell is active', async () => {
+    renderCards([account('Visa', { type: 'credit', debt_tracking: 1 })], {
+      editingCell: { id: 'visa', cell: '2017-01' },
+    });
+
+    expect(
+      await screen.findByTestId('card-planned-input-visa'),
+    ).toBeInTheDocument();
   });
 
   it('hides the section when no card is tracked', () => {

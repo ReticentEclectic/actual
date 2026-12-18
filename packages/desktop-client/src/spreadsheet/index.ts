@@ -56,10 +56,14 @@ export type Spreadsheets = {
     'long-goal': number;
     'card-reserved': number;
     'card-funded': number;
+    'card-planned': number;
+    'card-funded-remaining': number;
+    'card-planned-remaining': number;
     'card-paid': number;
     'card-unfunded': number;
     'card-debt': number;
     'card-group-reserved': number;
+    'card-group-planned': number;
   };
   'tracking-budget': {
     // Common fields
@@ -85,10 +89,14 @@ export type Spreadsheets = {
     'long-goal': number;
     'card-reserved': number;
     'card-funded': number;
+    'card-planned': number;
+    'card-funded-remaining': number;
+    'card-planned-remaining': number;
     'card-paid': number;
     'card-unfunded': number;
     'card-debt': number;
     'card-group-reserved': number;
+    'card-group-planned': number;
   };
   [`balance`]: {
     // Common fields

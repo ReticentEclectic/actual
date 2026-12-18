@@ -14,7 +14,7 @@ import type { CategoryEntity, CategoryGroupEntity } from '#types/models';
 
 import * as actions from './actions';
 import * as budget from './base';
-import { cardReservedValues } from './card-tracking';
+import { cardReservedValues, setCardPlanned } from './card-tracking';
 import * as cleanupGroupActions from './cleanup-groups';
 import * as cleanupActions from './cleanup-template';
 import * as goalActions from './goal-template';
@@ -87,6 +87,7 @@ async function setCategoryAutomations(
 
 export type BudgetHandlers = {
   'budget/budget-amount': typeof actions.setBudget;
+  'budget/card-planned-amount': typeof setCardPlanned;
   'budget/copy-previous-month': typeof actions.copyPreviousMonth;
   'budget/copy-single-month': typeof actions.copySinglePreviousMonth;
   'budget/copy-group-previous-month': typeof actions.copyGroupPreviousMonth;
@@ -141,6 +142,7 @@ export type BudgetHandlers = {
 export const app = createApp<BudgetHandlers>();
 
 app.method('budget/budget-amount', mutator(undoable(actions.setBudget)));
+app.method('budget/card-planned-amount', mutator(undoable(setCardPlanned)));
 app.method(
   'budget/copy-previous-month',
   mutator(undoable(actions.copyPreviousMonth)),

@@ -3,6 +3,7 @@ import * as sheet from '#server/sheet';
 import { resolveName } from '#server/spreadsheet/util';
 import * as monthUtils from '#shared/months';
 import { safeNumber } from '#shared/util';
+import type { AccountEntity } from '#types/models';
 
 import { number } from './util';
 
@@ -77,8 +78,20 @@ function fundedCellName(accountId: string): string {
   return `card-funded-${accountId}`;
 }
 
+function plannedCellName(accountId: string): string {
+  return `card-planned-${accountId}`;
+}
+
 function paidCellName(accountId: string): string {
   return `card-paid-${accountId}`;
+}
+
+function fundedRemainingCellName(accountId: string): string {
+  return `card-funded-remaining-${accountId}`;
+}
+
+function plannedRemainingCellName(accountId: string): string {
+  return `card-planned-remaining-${accountId}`;
 }
 
 function reservedCellName(accountId: string): string {
@@ -121,19 +134,151 @@ export function computeUnfundedDebt(
 }
 
 export const CARD_GROUP_RESERVED = 'card-group-reserved';
+export const CARD_GROUP_PLANNED = 'card-group-planned';
+
+export type PaymentAvailableBalances = {
+  /** This month's Funded spend (positive cents). */
+  funded: number;
+  /** This month's Planned assign (positive cents). */
+  planned: number;
+  /** Payments posted this month (positive cents). */
+  paid: number;
+  /** Remaining Funded after Funded-first payments. */
+  fundedRemaining: number;
+  /** Remaining Planned after Funded is exhausted. */
+  plannedRemaining: number;
+  /** Total reserved-to-pay leftover. */
+  reserved: number;
+};
 
 /**
- * Remaining reserved-to-pay after this month's Funded spend, last
- * month's leftover, and payments. Payments spend Funded first (all
- * reserved is Funded until Planned exists). Extra payment beyond
- * reserved is ignored here so leftover cannot go negative.
+ * Payment Available ledger: Funded + Planned, payments spend Funded
+ * first. Extra payment beyond available is ignored so leftovers stay
+ * non-negative.
+ */
+export function computePaymentAvailable({
+  funded,
+  planned,
+  prevFundedRemaining,
+  prevPlannedRemaining,
+  paid,
+}: {
+  funded: number;
+  planned: number;
+  prevFundedRemaining: number;
+  prevPlannedRemaining: number;
+  paid: number;
+}): PaymentAvailableBalances {
+  const fundedBefore = number(prevFundedRemaining) + number(funded);
+  const plannedBefore = number(prevPlannedRemaining) + number(planned);
+  const paidAmount = number(paid);
+  const fundedRemaining = Math.max(0, fundedBefore - paidAmount);
+  const paidAfterFunded = Math.max(0, paidAmount - fundedBefore);
+  const plannedRemaining = Math.max(0, plannedBefore - paidAfterFunded);
+  return {
+    funded: number(funded),
+    planned: number(planned),
+    paid: paidAmount,
+    fundedRemaining,
+    plannedRemaining,
+    reserved: fundedRemaining + plannedRemaining,
+  };
+}
+
+/**
+ * Remaining reserved-to-pay after this month's Funded + Planned, last
+ * month's leftover, and payments (Funded first).
  */
 export function computeReservedToPay(
   funded: number,
-  prevReserved: number,
+  planned: number,
+  prevFundedRemaining: number,
+  prevPlannedRemaining: number,
   paid: number,
 ): number {
-  return Math.max(0, number(funded) + number(prevReserved) - number(paid));
+  return computePaymentAvailable({
+    funded,
+    planned,
+    prevFundedRemaining,
+    prevPlannedRemaining,
+    paid,
+  }).reserved;
+}
+
+function toDbMonth(month: string): number {
+  return parseInt(month.replace('-', ''), 10);
+}
+
+function cardPaymentBudgetId(
+  month: string | number,
+  accountId: AccountEntity['id'],
+): string {
+  const dbMonth = typeof month === 'number' ? month : toDbMonth(month);
+  return `${dbMonth}-${accountId}`;
+}
+
+/** Read Planned assign for an account/month (cents). */
+export function getCardPlanned({
+  account,
+  month,
+}: {
+  account: AccountEntity['id'];
+  month: string;
+}): number {
+  const row = db.firstSync<Pick<db.DbCardPaymentBudget, 'amount'>>(
+    `SELECT amount FROM card_payment_budgets WHERE month = ? AND account = ?`,
+    [toDbMonth(month), account],
+  );
+  return row?.amount || 0;
+}
+
+/**
+ * Upsert Planned payment Available for an account/month. Budget-screen
+ * assignment only — consumes To Budget. Rejects non-tracked cards.
+ */
+export async function setCardPlanned({
+  account,
+  month,
+  amount,
+}: {
+  account: AccountEntity['id'];
+  month: string;
+  amount: unknown;
+}): Promise<void> {
+  const safeAmount = safeNumber(typeof amount === 'number' ? amount : 0);
+  if (safeAmount < 0) {
+    throw new Error('Planned payment amount cannot be negative.');
+  }
+
+  const acct = db.firstSync<
+    Pick<
+      db.DbAccount,
+      'id' | 'type' | 'offbudget' | 'closed' | 'tombstone' | 'debt_tracking'
+    >
+  >(`SELECT * FROM accounts WHERE id = ?`, [account]);
+  const isClosed = acct?.closed === 1;
+  if (!isOnBudgetCreditAccount(acct) || !isTrackingOn(acct) || isClosed) {
+    throw new Error(
+      'Planned payment can only be assigned on open tracked on-budget credit cards.',
+    );
+  }
+
+  const dbMonth = toDbMonth(month);
+  const id = cardPaymentBudgetId(dbMonth, account);
+  const existing = db.firstSync<Pick<db.DbCardPaymentBudget, 'id'>>(
+    `SELECT id FROM card_payment_budgets WHERE id = ?`,
+    [id],
+  );
+  if (existing) {
+    await db.update('card_payment_budgets', { id, amount: safeAmount });
+    return;
+  }
+  await db.insert('card_payment_budgets', {
+    id,
+    month: dbMonth,
+    account,
+    amount: safeAmount,
+  });
 }
 
 /** On-budget credit card ids (open or closed), stable order. */
@@ -360,22 +505,57 @@ function monthFromTransactionDate(date: unknown): string | null {
   return null;
 }
 
+function sumTrackedCells(
+  sheetName: string,
+  cellName: (accountId: string) => string,
+): number {
+  return safeNumber(
+    getTrackedCreditCardIds().reduce((total, id) => {
+      return total + number(sheet.get().getCellValue(sheetName, cellName(id)));
+    }, 0),
+  );
+}
+
+function recreateDynamic(
+  sheetName: string,
+  cellName: string,
+  opts: {
+    initialValue: number;
+    dependencies?: string[];
+    run: (...args: unknown[]) => number;
+  },
+) {
+  if (sheet.get().hasCell(resolveName(sheetName, cellName))) {
+    sheet.get().voidCell(sheetName, cellName);
+  }
+  sheet.get().createDynamic(sheetName, cellName, {
+    ...opts,
+    refresh: true,
+  });
+}
+
 function createGroupReservedCell(sheetName: string, accountIds: string[]) {
-  sheet.get().createDynamic(sheetName, CARD_GROUP_RESERVED, {
+  recreateDynamic(sheetName, CARD_GROUP_RESERVED, {
     initialValue: 0,
     dependencies: accountIds.map(reservedCellName),
-    run: () => {
-      const tracked = getTrackedCreditCardIds();
-      return safeNumber(
-        tracked.reduce((total, id) => {
-          return (
-            total +
-            number(sheet.get().getCellValue(sheetName, reservedCellName(id)))
-          );
-        }, 0),
-      );
-    },
+    run: () => sumTrackedCells(sheetName, reservedCellName),
   });
+}
+
+function createGroupPlannedCell(sheetName: string, accountIds: string[]) {
+  recreateDynamic(sheetName, CARD_GROUP_PLANNED, {
+    initialValue: 0,
+    dependencies: accountIds.map(plannedCellName),
+    run: () => sumTrackedCells(sheetName, plannedCellName),
+  });
+
+  // Existing months already have total-budgeted; include Planned so
+  // assigns consume To Budget / tracking budgeted saved.
+  if (sheet.get().hasCell(resolveName(sheetName, 'total-budgeted'))) {
+    sheet
+      .get()
+      .addDependencies(sheetName, 'total-budgeted', [CARD_GROUP_PLANNED]);
+  }
 }
 
 function createAccountCells(
@@ -425,21 +605,79 @@ function createAccountCells(
     },
   });
 
-  sheet.get().createDynamic(sheetName, reservedCellName(accountId), {
+  // Planned is a static user assign (loaded from card_payment_budgets).
+  sheet.get().createStatic(sheetName, plannedCellName(accountId), 0);
+
+  recreateDynamic(sheetName, fundedRemainingCellName(accountId), {
     initialValue: 0,
     dependencies: [
       fundedCellName(accountId),
+      plannedCellName(accountId),
       paidCellName(accountId),
-      `${prevSheetName}!${reservedCellName(accountId)}`,
+      `${prevSheetName}!${fundedRemainingCellName(accountId)}`,
+      `${prevSheetName}!${plannedRemainingCellName(accountId)}`,
     ],
-    run: (funded: unknown, paid: unknown, prevReserved: unknown) =>
-      safeNumber(
-        computeReservedToPay(
-          number(funded),
-          number(prevReserved),
-          number(paid),
-        ),
-      ),
+    run: (
+      funded: unknown,
+      planned: unknown,
+      paid: unknown,
+      prevFundedRemaining: unknown,
+      prevPlannedRemaining: unknown,
+    ) => {
+      if (!getTrackedCreditCardIds().includes(accountId)) {
+        return 0;
+      }
+      return safeNumber(
+        computePaymentAvailable({
+          funded: number(funded),
+          planned: number(planned),
+          prevFundedRemaining: number(prevFundedRemaining),
+          prevPlannedRemaining: number(prevPlannedRemaining),
+          paid: number(paid),
+        }).fundedRemaining,
+      );
+    },
+  });
+
+  recreateDynamic(sheetName, plannedRemainingCellName(accountId), {
+    initialValue: 0,
+    dependencies: [
+      fundedCellName(accountId),
+      plannedCellName(accountId),
+      paidCellName(accountId),
+      `${prevSheetName}!${fundedRemainingCellName(accountId)}`,
+      `${prevSheetName}!${plannedRemainingCellName(accountId)}`,
+    ],
+    run: (
+      funded: unknown,
+      planned: unknown,
+      paid: unknown,
+      prevFundedRemaining: unknown,
+      prevPlannedRemaining: unknown,
+    ) => {
+      if (!getTrackedCreditCardIds().includes(accountId)) {
+        return 0;
+      }
+      return safeNumber(
+        computePaymentAvailable({
+          funded: number(funded),
+          planned: number(planned),
+          prevFundedRemaining: number(prevFundedRemaining),
+          prevPlannedRemaining: number(prevPlannedRemaining),
+          paid: number(paid),
+        }).plannedRemaining,
+      );
+    },
+  });
+
+  recreateDynamic(sheetName, reservedCellName(accountId), {
+    initialValue: 0,
+    dependencies: [
+      fundedRemainingCellName(accountId),
+      plannedRemainingCellName(accountId),
+    ],
+    run: (fundedRemaining: unknown, plannedRemaining: unknown) =>
+      safeNumber(number(fundedRemaining) + number(plannedRemaining)),
   });
 
   sheet.get().createDynamic(sheetName, debtAccountCellName(accountId), {
@@ -478,6 +716,7 @@ function addGroupDependency(sheetName: string, accountId: string) {
   const groupName = resolveName(sheetName, CARD_GROUP_RESERVED);
   if (!sheet.get().hasCell(groupName)) {
     createGroupReservedCell(sheetName, [accountId]);
+    createGroupPlannedCell(sheetName, [accountId]);
     return;
   }
   sheet
@@ -485,10 +724,22 @@ function addGroupDependency(sheetName: string, accountId: string) {
     .addDependencies(sheetName, CARD_GROUP_RESERVED, [
       reservedCellName(accountId),
     ]);
+  if (sheet.get().hasCell(resolveName(sheetName, CARD_GROUP_PLANNED))) {
+    sheet
+      .get()
+      .addDependencies(sheetName, CARD_GROUP_PLANNED, [
+        plannedCellName(accountId),
+      ]);
+  } else {
+    createGroupPlannedCell(sheetName, [accountId]);
+  }
 }
 
 export function createBlankCardCells(sheetName: string, accountIds: string[]) {
   for (const accountId of accountIds) {
+    sheet.get().createStatic(sheetName, plannedCellName(accountId), 0);
+    sheet.get().createStatic(sheetName, fundedRemainingCellName(accountId), 0);
+    sheet.get().createStatic(sheetName, plannedRemainingCellName(accountId), 0);
     sheet.get().createStatic(sheetName, reservedCellName(accountId), 0);
     sheet.get().createStatic(sheetName, unfundedAccountCellName(accountId), 0);
     sheet.get().createStatic(sheetName, debtAccountCellName(accountId), 0);
@@ -508,6 +759,7 @@ export function createMonthCardCells(
   const accountIds = getOnBudgetCreditCardIds();
   const expenseIds = getExpenseCategoryIds();
   createGroupReservedCell(sheetName, accountIds);
+  createGroupPlannedCell(sheetName, accountIds);
   for (const categoryId of expenseIds) {
     createUnfundedCategoryCell(categoryId, sheetName, month);
   }
@@ -525,6 +777,8 @@ function recomputeCardCells(months: Iterable<string>, accountIds: string[]) {
         fundedCellName(accountId),
         unfundedAccountCellName(accountId),
         paidCellName(accountId),
+        fundedRemainingCellName(accountId),
+        plannedRemainingCellName(accountId),
       ]) {
         const name = resolveName(sheetName, cell);
         if (sheet.get().hasCell(name)) {
@@ -538,9 +792,11 @@ function recomputeCardCells(months: Iterable<string>, accountIds: string[]) {
         sheet.get().recompute(name);
       }
     }
-    const groupName = resolveName(sheetName, CARD_GROUP_RESERVED);
-    if (sheet.get().hasCell(groupName)) {
-      sheet.get().recompute(groupName);
+    for (const groupCell of [CARD_GROUP_RESERVED, CARD_GROUP_PLANNED]) {
+      const groupName = resolveName(sheetName, groupCell);
+      if (sheet.get().hasCell(groupName)) {
+        sheet.get().recompute(groupName);
+      }
     }
   }
 }
@@ -569,9 +825,30 @@ export function ensureAccountCardCells(
 
   const blankSheet = (sheet.get().meta() as SheetMeta).blankSheet;
   if (blankSheet) {
+    sheet.get().createStatic(blankSheet, plannedCellName(accountId), 0);
+    sheet.get().createStatic(blankSheet, fundedRemainingCellName(accountId), 0);
+    sheet
+      .get()
+      .createStatic(blankSheet, plannedRemainingCellName(accountId), 0);
     sheet.get().createStatic(blankSheet, reservedCellName(accountId), 0);
     sheet.get().createStatic(blankSheet, unfundedAccountCellName(accountId), 0);
     sheet.get().createStatic(blankSheet, debtAccountCellName(accountId), 0);
+  }
+}
+
+export function handleCardPaymentBudgetChange(budget: {
+  month?: number;
+  account?: string;
+  amount?: number;
+}) {
+  if (budget.account && budget.month != null) {
+    const sheetName = monthUtils.sheetForMonth(String(budget.month));
+    sheet
+      .get()
+      .set(
+        `${sheetName}!${plannedCellName(budget.account)}`,
+        budget.amount || 0,
+      );
   }
 }
 
@@ -708,12 +985,18 @@ export function cardReservedValues(sheetName: string) {
   if (sheet.get().hasCell(resolveName(sheetName, CARD_GROUP_RESERVED))) {
     values.push(value(CARD_GROUP_RESERVED));
   }
+  if (sheet.get().hasCell(resolveName(sheetName, CARD_GROUP_PLANNED))) {
+    values.push(value(CARD_GROUP_PLANNED));
+  }
   for (const accountId of accountIds) {
     if (
       sheet.get().hasCell(resolveName(sheetName, reservedCellName(accountId)))
     ) {
       values.push(value(reservedCellName(accountId)));
       values.push(value(fundedCellName(accountId)));
+      values.push(value(plannedCellName(accountId)));
+      values.push(value(fundedRemainingCellName(accountId)));
+      values.push(value(plannedRemainingCellName(accountId)));
       values.push(value(paidCellName(accountId)));
       values.push(value(unfundedAccountCellName(accountId)));
       values.push(value(debtAccountCellName(accountId)));

@@ -24,6 +24,7 @@ import { AllAccountsMenuModal } from './modals/AllAccountsMenuModal';
 import { ApiKeyModal } from './modals/ApiKeyModal';
 import { BudgetAutomationsModal } from './modals/BudgetAutomationsModal';
 import { BudgetPageMenuModal } from './modals/BudgetPageMenuModal';
+import { CardPaymentMenuModal } from './modals/CardPaymentMenuModal';
 import { CategoryAutocompleteModal } from './modals/CategoryAutocompleteModal';
 import { CategoryGroupAutocompleteModal } from './modals/CategoryGroupAutocompleteModal';
 import { CategoryGroupMenuModal } from './modals/CategoryGroupMenuModal';
@@ -164,6 +165,9 @@ export function Modals() {
 
         case 'pay-tracked-card':
           return <PayTrackedCardModal key={key} {...modal.options} />;
+
+        case 'card-payment-menu':
+          return <CardPaymentMenuModal key={key} {...modal.options} />;
 
         case 'account-group-menu':
           return <AccountGroupMenuModal key={key} {...modal.options} />;

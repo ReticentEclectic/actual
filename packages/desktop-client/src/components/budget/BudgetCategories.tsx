@@ -48,7 +48,7 @@ type BudgetCategoriesProps = {
   onBudgetAction: (month: string, action: string, arg: unknown) => void;
   onShowActivity: (id: CategoryEntity['id'], month?: string) => void;
   onEditName: (id: CategoryEntity['id']) => void;
-  onEditMonth: (id: CategoryEntity['id'], month: string) => void;
+  onEditMonth: (id: CategoryEntity['id'] | null, month?: string) => void;
   onSaveCategory: (category: CategoryEntity) => void;
   onSaveGroup: (group: CategoryGroupEntity) => void;
   onDeleteCategory: (id: CategoryEntity['id']) => void;
@@ -330,7 +330,13 @@ export const BudgetCategories = memo<BudgetCategoriesProps>(
               );
               break;
             case 'card-payments':
-              content = <CardPayments />;
+              content = (
+                <CardPayments
+                  editingCell={editingCell}
+                  onEditMonth={onEditMonth}
+                  onBudgetAction={onBudgetAction}
+                />
+              );
               break;
             case 'income-separator':
               content = (

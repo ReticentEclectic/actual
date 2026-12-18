@@ -327,21 +327,34 @@ describe('computeUnfundedDebt', () => {
 
 describe('computeReservedToPay', () => {
   it('adds this month funded spend to last month leftover', () => {
-    expect(computeReservedToPay(4000, 2000, 0)).toBe(6000);
+    expect(computeReservedToPay(4000, 0, 2000, 0, 0)).toBe(6000);
   });
 
   it('spends reserved Funded money when the card is paid', () => {
-    expect(computeReservedToPay(4000, 0, 4000)).toBe(0);
-    expect(computeReservedToPay(4000, 0, 1500)).toBe(2500);
+    expect(computeReservedToPay(4000, 0, 0, 0, 4000)).toBe(0);
+    expect(computeReservedToPay(4000, 0, 0, 0, 1500)).toBe(2500);
   });
 
   it('spends carried reserved first when this month has no new funded spend', () => {
-    expect(computeReservedToPay(0, 4000, 4000)).toBe(0);
-    expect(computeReservedToPay(0, 4000, 2500)).toBe(1500);
+    expect(computeReservedToPay(0, 0, 4000, 0, 4000)).toBe(0);
+    expect(computeReservedToPay(0, 0, 4000, 0, 2500)).toBe(1500);
   });
 
   it('clamps leftover at zero when payment is more than reserved', () => {
-    expect(computeReservedToPay(4000, 0, 6000)).toBe(0);
-    expect(computeReservedToPay(0, 0, 1000)).toBe(0);
+    expect(computeReservedToPay(4000, 0, 0, 0, 6000)).toBe(0);
+    expect(computeReservedToPay(0, 0, 0, 0, 1000)).toBe(0);
+  });
+
+  it('includes Planned assigns in reserved and spends Funded first', () => {
+    expect(computeReservedToPay(4000, 2500, 0, 0, 0)).toBe(6500);
+    expect(computeReservedToPay(4000, 2500, 0, 0, 4000)).toBe(2500);
+    expect(computeReservedToPay(4000, 2500, 0, 0, 5000)).toBe(1500);
+    expect(computeReservedToPay(4000, 2500, 0, 0, 6500)).toBe(0);
+  });
+
+  it('carries Funded and Planned leftovers separately across months', () => {
+    expect(computeReservedToPay(0, 0, 1000, 2000, 500)).toBe(2500);
+    expect(computeReservedToPay(0, 0, 1000, 2000, 1500)).toBe(1500);
+    expect(computeReservedToPay(0, 1000, 1000, 2000, 0)).toBe(4000);
   });
 });

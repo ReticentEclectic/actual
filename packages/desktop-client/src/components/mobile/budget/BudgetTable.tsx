@@ -315,6 +315,7 @@ function BudgetGroups({
         month={month}
         show3Columns={show3Columns}
         showBudgetedColumn={showBudgetedColumn}
+        onBudgetAction={onBudgetAction}
       />
 
       {incomeGroup && (
