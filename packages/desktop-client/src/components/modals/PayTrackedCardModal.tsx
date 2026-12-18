@@ -38,16 +38,24 @@ function cardBindings(budgetType: string | undefined) {
 
 function PayTrackedCardForm({
   accountId,
+  defaultAmount,
   onClose,
 }: PayTrackedCardModalProps & { onClose: () => void }) {
   const { t } = useTranslation();
   const account = useAccount(accountId);
   const { data: accounts = [] } = useAccounts();
   const [budgetType] = useSyncedPref('budgetType');
+  const bindings = cardBindings(budgetType);
   const reserved =
     useSheetValue<'envelope-budget' | 'tracking-budget', 'card-reserved'>(
-      cardBindings(budgetType).cardReserved(accountId),
+      bindings.cardReserved(accountId),
     ) ?? 0;
+  const unfunded =
+    useSheetValue<'envelope-budget' | 'tracking-budget', 'card-debt'>(
+      bindings.cardDebt(accountId),
+    ) ?? 0;
+  const maxPay = reserved + unfunded;
+  const suggested = defaultAmount ?? (reserved > 0 ? reserved : unfunded);
   const { mutate: payCard, isPending } = usePayTrackedCardMutation();
 
   const sourceAccounts = accounts.filter(
@@ -60,17 +68,19 @@ function PayTrackedCardForm({
     '';
 
   const [fromAccountId, setFromAccountId] = useState(defaultSourceId);
-  const [amount, setAmount] = useState<IntegerAmount>(reserved);
-  const [prevReserved, setPrevReserved] = useState(reserved);
+  const [amount, setAmount] = useState<IntegerAmount>(
+    Math.min(Math.max(0, suggested), maxPay || suggested),
+  );
+  const [prevMaxPay, setPrevMaxPay] = useState(maxPay);
   const [hasSourceError, setHasSourceError] = useState(false);
   const [hasAmountError, setHasAmountError] = useState(false);
 
   if (!fromAccountId && defaultSourceId) {
     setFromAccountId(defaultSourceId);
   }
-  if (reserved !== prevReserved) {
-    setPrevReserved(reserved);
-    setAmount(reserved);
+  if (maxPay !== prevMaxPay) {
+    setPrevMaxPay(maxPay);
+    setAmount(Math.min(Math.max(0, suggested), maxPay || suggested));
   }
 
   if (!account || !isCreditCardTrackingEnabled(account)) {
@@ -80,7 +90,7 @@ function PayTrackedCardForm({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const sourceMissing = !fromAccountId;
-    const amountInvalid = amount <= 0 || amount > reserved;
+    const amountInvalid = amount <= 0 || amount > maxPay;
     setHasSourceError(sourceMissing);
     setHasAmountError(amountInvalid);
     if (sourceMissing || amountInvalid) {
@@ -99,7 +109,8 @@ function PayTrackedCardForm({
     <Form onSubmit={submit}>
       <Paragraph>
         <Trans>
-          Pay this card with money already reserved from funded spending.
+          Pay this card. Payments spend reserved money first; anything extra
+          reduces unfunded debt.
         </Trans>
       </Paragraph>
       <FormField style={{ marginBottom: spacing.lg }}>
@@ -145,7 +156,7 @@ function PayTrackedCardForm({
         </InitialFocus>
         {hasAmountError && (
           <FormError style={{ marginTop: spacing.sm }}>
-            <Trans>Enter an amount up to the reserved payment money</Trans>
+            <Trans>Enter an amount up to reserved plus unfunded debt</Trans>
           </FormError>
         )}
       </FormField>
@@ -160,7 +171,7 @@ function PayTrackedCardForm({
         <Button
           type="submit"
           variant="primary"
-          isDisabled={isPending || reserved <= 0}
+          isDisabled={isPending || maxPay <= 0}
         >
           <Trans>Pay</Trans>
         </Button>
@@ -169,7 +180,10 @@ function PayTrackedCardForm({
   );
 }
 
-export function PayTrackedCardModal({ accountId }: PayTrackedCardModalProps) {
+export function PayTrackedCardModal({
+  accountId,
+  defaultAmount,
+}: PayTrackedCardModalProps) {
   const { t } = useTranslation();
 
   return (
@@ -185,6 +199,7 @@ export function PayTrackedCardModal({ accountId }: PayTrackedCardModalProps) {
           >
             <PayTrackedCardForm
               accountId={accountId}
+              defaultAmount={defaultAmount}
               onClose={() => state.close()}
             />
           </SheetNameProvider>

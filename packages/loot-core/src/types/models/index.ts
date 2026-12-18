@@ -1,4 +1,5 @@
 export type * from './account';
+export type * from './card-account-meta';
 export type * from './account-group';
 export type * from './akahu';
 export type * from './bank';

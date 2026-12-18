@@ -248,6 +248,16 @@ export type DbCardPaymentBudget = {
   amount: number;
 };
 
+/** Account-side paydown configuration for a tracked card. */
+export type DbCardAccountMeta = {
+  id: string;
+  minimum_payment: number | null;
+  minimum_payment_month: number | null;
+  plan_monthly_extra: number | null;
+  plan_target_month: number | null;
+  tombstone: 1 | 0;
+};
+
 export type DbTransactionFilter = {
   id: string;
   name: string;

@@ -5,7 +5,15 @@ import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
-import { getReservedToPay } from '#server/budget/card-tracking';
+import {
+  getCardAccountMetaHandler,
+  setCardMinimumPayment,
+  setCardPaydownPlan,
+} from '#server/budget/card-account-meta';
+import {
+  getReservedToPay,
+  getUnfundedDebt,
+} from '#server/budget/card-tracking';
 import * as db from '#server/db';
 import {
   APIError,
@@ -94,6 +102,9 @@ export type AccountHandlers = {
   'transactions-import': typeof importTransactions;
   'account-unlink': typeof unlinkAccount;
   'account-pay-tracked-card': typeof payTrackedCard;
+  'account-card-get-meta': typeof getCardAccountMetaHandler;
+  'account-card-set-minimum': typeof setCardMinimumPayment;
+  'account-card-set-paydown-plan': typeof setCardPaydownPlan;
 };
 
 async function updateAccount({
@@ -844,17 +855,17 @@ async function payTrackedCard({
   }
 
   const paymentDate = date || monthUtils.currentDay();
-  const reserved = getReservedToPay(
-    accountId,
-    monthUtils.getMonth(paymentDate),
-  );
-  const payAmount = amount ?? reserved;
+  const paymentMonth = monthUtils.getMonth(paymentDate);
+  const reserved = getReservedToPay(accountId, paymentMonth);
+  const unfunded = getUnfundedDebt(accountId, paymentMonth);
+  const maxPay = reserved + unfunded;
+  const payAmount = amount ?? (reserved > 0 ? reserved : unfunded);
 
   if (!Number.isInteger(payAmount) || payAmount <= 0) {
     throw new Error('Payment amount must be greater than zero.');
   }
-  if (payAmount > reserved) {
-    throw new Error('Payment cannot be more than the reserved amount.');
+  if (payAmount > maxPay) {
+    throw new Error('Payment cannot be more than reserved plus unfunded debt.');
   }
 
   const transferPayee = await db.first<Pick<db.DbPayee, 'id'>>(
@@ -2081,3 +2092,12 @@ app.method('simplefin-batch-sync', simpleFinBatchSync);
 app.method('transactions-import', mutator(undoable(importTransactions)));
 app.method('account-unlink', mutator(unlinkAccount));
 app.method('account-pay-tracked-card', mutator(undoable(payTrackedCard)));
+app.method('account-card-get-meta', getCardAccountMetaHandler);
+app.method(
+  'account-card-set-minimum',
+  mutator(undoable(setCardMinimumPayment)),
+);
+app.method(
+  'account-card-set-paydown-plan',
+  mutator(undoable(setCardPaydownPlan)),
+);

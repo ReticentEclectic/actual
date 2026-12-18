@@ -269,6 +269,54 @@ describe('unfunded tracked card spend', () => {
     expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(5000);
   });
 
+  it('reduces unfunded debt when payment exceeds reserved', async () => {
+    await setupEnvelopeBudget();
+    await income();
+    await setBudget({ category: 'tech', month, amount: 10000 });
+    await sheet.waitOnSpreadsheet();
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -15000,
+      category: 'tech',
+    });
+    await sheet.waitOnSpreadsheet();
+    await payCard(13000);
+
+    const jan = monthUtils.sheetForMonth(month);
+    const feb = monthUtils.sheetForMonth(nextMonth);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(2000);
+    expect(sheet.getCellValue(feb, 'card-debt-card')).toBe(2000);
+  });
+
+  it('does not clamp unfunded debt to the account balance after opening credit', async () => {
+    await setupEnvelopeBudget();
+    await income();
+    await db.insertTransaction({
+      date: '2017-01-02',
+      account: 'card',
+      amount: 100000,
+      category: 'salary',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    await db.insertTransaction({
+      date: '2017-01-12',
+      account: 'card',
+      amount: -350000,
+      category: 'tech',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(350000);
+
+    await payCard(50000);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(300000);
+  });
+
   it('keeps next month leftover at zero without Rollover', async () => {
     await setupEnvelopeBudget();
     await income();
@@ -523,7 +571,9 @@ describe('last-month-overspent formula refresh', () => {
     await sheet.waitOnSpreadsheet();
 
     expect(sheet.getCellValue(jan, 'card-unfunded-cat-tech')).toBe(350000);
-    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(350000);
+    // The earlier transfer is extra paid (no reserved), so unfunded
+    // debt is 3500 spend minus 1000 extra — still not a balance clamp.
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(250000);
     expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(0);
     expect(sheet.getCellValue(feb, 'to-budget')).toBe(before);
   });
