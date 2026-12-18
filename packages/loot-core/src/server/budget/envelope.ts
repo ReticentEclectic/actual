@@ -106,6 +106,44 @@ export function createCategoryGroup(group, sheetName) {
   }
 }
 
+/**
+ * Install (or replace) last-month-overspent so unfunded tracked-card
+ * spend is excluded. createDynamic early-returns when a cell is already
+ * dynamic, so void first — otherwise a pre-unfunded 2-dep formula can
+ * stick and keep taking next month's To Budget.
+ */
+export function createLastMonthOverspent(
+  expenseCategories: Array<{ id: string }>,
+  prevSheetName: string,
+  sheetName: string,
+) {
+  if (sheet.get().hasCell(resolveName(sheetName, 'last-month-overspent'))) {
+    sheet.get().voidCell(sheetName, 'last-month-overspent');
+  }
+
+  sheet.get().createDynamic(sheetName, 'last-month-overspent', {
+    initialValue: 0,
+    refresh: true,
+    dependencies: flatten3(
+      expenseCategories.map(cat => [
+        `${prevSheetName}!leftover-${cat.id}`,
+        `${prevSheetName}!carryover-${cat.id}`,
+        `${prevSheetName}!${unfundedCategoryCellName(cat.id)}`,
+      ]),
+    ),
+    run: (...data) => {
+      data = unflatten3(data);
+      return safeNumber(
+        data.reduce((total, [leftover, carryover, unfunded]) => {
+          return (
+            total + excludedCategoryOverspend(leftover, carryover, unfunded)
+          );
+        }, 0),
+      );
+    },
+  });
+}
+
 export function createSummary(groups, categories, prevSheetName, sheetName) {
   const incomeGroup = groups.filter(group => group.is_income)[0];
   const expenseCategories = categories.filter(cat => !cat.is_income);
@@ -137,26 +175,7 @@ export function createSummary(groups, categories, prevSheetName, sheetName) {
       safeNumber(number(income) + number(fromLastMonth)),
   });
 
-  sheet.get().createDynamic(sheetName, 'last-month-overspent', {
-    initialValue: 0,
-    dependencies: flatten3(
-      expenseCategories.map(cat => [
-        `${prevSheetName}!leftover-${cat.id}`,
-        `${prevSheetName}!carryover-${cat.id}`,
-        `${prevSheetName}!${unfundedCategoryCellName(cat.id)}`,
-      ]),
-    ),
-    run: (...data) => {
-      data = unflatten3(data);
-      return safeNumber(
-        data.reduce((total, [leftover, carryover, unfunded]) => {
-          return (
-            total + excludedCategoryOverspend(leftover, carryover, unfunded)
-          );
-        }, 0),
-      );
-    },
-  });
+  createLastMonthOverspent(expenseCategories, prevSheetName, sheetName);
 
   sheet.get().createDynamic(sheetName, 'total-budgeted', {
     initialValue: 0,

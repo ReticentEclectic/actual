@@ -1,10 +1,15 @@
 import { app as accountsApp } from '#server/accounts/app';
 import { setBudget, setCategoryCarryover } from '#server/budget/actions';
 import { createAllBudgets } from '#server/budget/base';
+import { unfundedCategoryCellName } from '#server/budget/card-tracking';
+import { createLastMonthOverspent } from '#server/budget/envelope';
+import { flatten2, number, unflatten2 } from '#server/budget/util';
 import * as db from '#server/db';
 import { loadMappings } from '#server/db/mappings';
 import * as sheet from '#server/sheet';
+import { resolveName } from '#server/spreadsheet/util';
 import * as monthUtils from '#shared/months';
+import { safeNumber } from '#shared/util';
 
 beforeEach(async () => {
   await global.emptyDatabase()();
@@ -384,5 +389,142 @@ describe('unfunded spend with tracking off', () => {
     expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(350000);
     expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(0);
     expect(sheet.getCellValue(feb, 'card-debt-card')).toBe(350000);
+  });
+});
+
+describe('last-month-overspent formula refresh', () => {
+  function installLegacyLastMonthOverspent(
+    jan: string,
+    feb: string,
+    categoryIds: string[],
+  ) {
+    sheet.get().voidCell(feb, 'last-month-overspent');
+    sheet.get().createDynamic(feb, 'last-month-overspent', {
+      initialValue: 0,
+      refresh: true,
+      dependencies: flatten2(
+        categoryIds.map(id => [
+          `${jan}!leftover-${id}`,
+          `${jan}!carryover-${id}`,
+        ]),
+      ),
+      run: (...data: unknown[]) => {
+        const pairs = unflatten2(data);
+        return safeNumber(
+          pairs.reduce((total, [leftover, carryover]) => {
+            if (carryover) {
+              return total;
+            }
+            return total + Math.min(0, number(leftover));
+          }, 0),
+        );
+      },
+    });
+  }
+
+  it('replaces a stale 2-dep formula so unfunded card spend stays out of To Budget', async () => {
+    await setupEnvelopeBudget();
+    await income();
+
+    const jan = monthUtils.sheetForMonth(month);
+    const feb = monthUtils.sheetForMonth(nextMonth);
+
+    installLegacyLastMonthOverspent(jan, feb, ['tech']);
+    await sheet.waitOnSpreadsheet();
+
+    await db.insertTransaction({
+      date: '2017-01-12',
+      account: 'card',
+      amount: -350000,
+      category: 'tech',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    // Stale formula still takes next month To Budget
+    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(-350000);
+    expect(sheet.getCellValue(jan, 'card-unfunded-cat-tech')).toBe(350000);
+
+    createLastMonthOverspent([{ id: 'tech' }], jan, feb);
+    await sheet.waitOnSpreadsheet();
+
+    const node = sheet.get().getNode(resolveName(feb, 'last-month-overspent'));
+    expect(node._dependencies).toContain(
+      resolveName(jan, unfundedCategoryCellName('tech')),
+    );
+    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(0);
+    expect(sheet.getCellValue(feb, 'to-budget')).toBe(
+      sheet.getCellValue(jan, 'to-budget'),
+    );
+  });
+
+  it('createAllBudgets upgrades a stale formula without adding months', async () => {
+    await setupEnvelopeBudget();
+    await income();
+
+    const jan = monthUtils.sheetForMonth(month);
+    const feb = monthUtils.sheetForMonth(nextMonth);
+
+    installLegacyLastMonthOverspent(jan, feb, ['tech']);
+    await db.insertTransaction({
+      date: '2017-01-12',
+      account: 'card',
+      amount: -350000,
+      category: 'tech',
+    });
+    await sheet.waitOnSpreadsheet();
+    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(-350000);
+
+    await createAllBudgets();
+    await sheet.waitOnSpreadsheet();
+
+    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(350000);
+  });
+
+  it('excludes unfunded spend after a positive→negative card balance crossing', async () => {
+    await setupEnvelopeBudget();
+    await income();
+
+    // Overpay leaves the card with a positive balance
+    await db.insertTransaction({
+      id: 'pay-out',
+      date: '2017-01-05',
+      account: 'checking',
+      amount: -100000,
+      transfer_id: 'pay-in',
+    });
+    await db.insertTransaction({
+      id: 'pay-in',
+      date: '2017-01-05',
+      account: 'card',
+      amount: 100000,
+      transfer_id: 'pay-out',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    const feb = monthUtils.sheetForMonth(nextMonth);
+    const before = sheet.getCellValue(feb, 'to-budget');
+
+    installLegacyLastMonthOverspent(jan, feb, ['tech']);
+    await sheet.waitOnSpreadsheet();
+
+    // Spend crosses the card from +1000 to -2500
+    await db.insertTransaction({
+      date: '2017-01-12',
+      account: 'card',
+      amount: -350000,
+      category: 'tech',
+    });
+    await sheet.waitOnSpreadsheet();
+    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(-350000);
+
+    await createAllBudgets();
+    await sheet.waitOnSpreadsheet();
+
+    expect(sheet.getCellValue(jan, 'card-unfunded-cat-tech')).toBe(350000);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(350000);
+    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(0);
+    expect(sheet.getCellValue(feb, 'to-budget')).toBe(before);
   });
 });
