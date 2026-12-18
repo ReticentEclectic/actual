@@ -34,15 +34,13 @@ Then fill in the details of the account:
 - **B. Off budget.** Whether the account is on budget or off budget.
 - **C. Balance.** The current account balance.
 
+The form also asks for a **Type**: Checking / Cash, Savings, Credit Card, Investment, Mortgage, Debt, or Other. New accounts default to Checking / Cash. You can change the type later from the account menu. Changing the type does not change whether the account is off budget.
+
 :::note
 Off budget means that the balance is not reflected when you assign money to categories in your budget register
 :::
 
 Here you can see how that looks when the options are completed.
-
-:::note
-If you select the Off budget checkbox then change the account type, the Off budget checkbox will reset and will need to be re-selected each time the account type is changed.
-:::
 
 ![The new Checking account with its starting balance, listed in the sidebar](/img/accounts/accounts-new-account@2x.webp)
 

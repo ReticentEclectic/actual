@@ -84,6 +84,12 @@ export type Modal =
       };
     }
   | {
+      name: 'edit-account-type';
+      options: {
+        accountId: AccountEntity['id'];
+      };
+    }
+  | {
       name: 'account-group-menu';
       options: {
         groupId: AccountGroupEntity['id'];

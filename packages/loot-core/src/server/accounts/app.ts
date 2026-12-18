@@ -19,6 +19,7 @@ import { getPrefs } from '#server/prefs';
 import { getServer } from '#server/server-config';
 import { batchMessages } from '#server/sync';
 import { undoable, withUndo } from '#server/undo';
+import { normalizeAccountType } from '#shared/account-types';
 import { isNonProductionEnvironment } from '#shared/environment';
 import { dayFromDate } from '#shared/months';
 import * as monthUtils from '#shared/months';
@@ -98,26 +99,39 @@ async function updateAccount({
   last_reconciled,
   account_group_id,
   debt_tracking,
+  type,
 }: Pick<AccountEntity, 'id'> &
   Partial<
     Pick<
       AccountEntity,
-      'name' | 'last_reconciled' | 'account_group_id' | 'debt_tracking'
+      'name' | 'last_reconciled' | 'account_group_id' | 'debt_tracking' | 'type'
     >
   >) {
-  if (debt_tracking) {
-    const account = await db.first<
-      Pick<db.DbAccount, 'offbudget' | 'closed' | 'type'>
-    >('SELECT offbudget, closed, type FROM accounts WHERE id = ?', [id]);
+  const nextType = type !== undefined ? normalizeAccountType(type) : undefined;
+  const needsAccount = Boolean(debt_tracking) || type !== undefined;
 
-    if (!account) {
-      throw new Error(`Account with ID ${id} not found.`);
-    }
+  const account = needsAccount
+    ? await db.first<Pick<db.DbAccount, 'offbudget' | 'closed' | 'type'>>(
+        'SELECT offbudget, closed, type FROM accounts WHERE id = ?',
+        [id],
+      )
+    : null;
 
+  if (needsAccount && !account) {
+    throw new Error(`Account with ID ${id} not found.`);
+  }
+
+  const storedType = nextType !== undefined ? nextType : account?.type;
+  // Tracking only applies to credit cards. Changing type away from
+  // credit turns it off so a leftover flag cannot keep tracking on.
+  const leavingCredit = type !== undefined && storedType !== 'credit';
+  const nextTracking = leavingCredit ? 0 : debt_tracking;
+
+  if (nextTracking) {
     if (
-      account.offbudget === 1 ||
-      account.closed === 1 ||
-      account.type !== 'credit'
+      account?.offbudget === 1 ||
+      account?.closed === 1 ||
+      storedType !== 'credit'
     ) {
       throw new Error(
         'Credit card tracking can only be enabled on open on-budget credit card accounts.',
@@ -130,8 +144,9 @@ async function updateAccount({
     ...(name !== undefined && { name }),
     ...(last_reconciled && { last_reconciled }),
     ...(account_group_id !== undefined && { account_group_id }),
-    ...(debt_tracking !== undefined && {
-      debt_tracking: debt_tracking ? 1 : 0,
+    ...(type !== undefined && { type: nextType }),
+    ...(nextTracking !== undefined && {
+      debt_tracking: nextTracking ? 1 : 0,
     }),
   });
   return {};
@@ -613,6 +628,7 @@ async function createAccount({
   type?: string | undefined;
 }) {
   let id: AccountEntity['id'] | undefined;
+  const accountType = normalizeAccountType(type);
 
   await batchMessages(async () => {
     const groupName = newAccountGroupName?.trim();
@@ -625,7 +641,7 @@ async function createAccount({
       name,
       offbudget: offBudget ? 1 : 0,
       closed: closed ? 1 : 0,
-      ...(type != null && type !== '' && { type }),
+      ...(accountType != null && { type: accountType }),
       ...(groupId != null && { account_group_id: groupId }),
     });
     id = accountId;

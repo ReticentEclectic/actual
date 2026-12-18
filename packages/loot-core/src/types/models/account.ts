@@ -6,8 +6,10 @@ export type AccountEntity = {
   name: string;
   offbudget: 0 | 1;
   closed: 0 | 1;
-  // Bank-sync and local accounts store the provider account kind here.
-  // Credit card tracking only applies when this is 'credit'.
+  // Local create/edit stores one of: checking, savings, credit,
+  // investment, mortgage, debt, other. Empty is allowed on older
+  // accounts until the user sets a type. Credit card tracking only
+  // applies when this is 'credit'.
   type?: string | null;
   // 1 when the user turned on optional credit card tracking for this
   // on-budget credit card. Off-budget accounts and non-cards stay 0.

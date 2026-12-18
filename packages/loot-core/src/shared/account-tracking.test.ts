@@ -124,5 +124,12 @@ describe('canToggleCreditCardTracking', () => {
         closed: 0,
       }),
     ).toBe(false);
+    expect(
+      canToggleCreditCardTracking({
+        type: '',
+        offbudget: 0,
+        closed: 0,
+      }),
+    ).toBe(false);
   });
 });

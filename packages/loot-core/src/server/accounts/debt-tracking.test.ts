@@ -35,6 +35,144 @@ describe('credit card tracking opt-in', () => {
     expect(row?.type).toBe('credit');
   });
 
+  it('stores a checking type from account-create', async () => {
+    const id = await accountsApp.handlers['account-create']({
+      name: 'Bank of America',
+      type: 'checking',
+    });
+
+    const row = await db.first<Pick<db.DbAccount, 'type'>>(
+      'SELECT type FROM accounts WHERE id = ?',
+      [id],
+    );
+    expect(row?.type).toBe('checking');
+  });
+
+  it('leaves type empty when account-create omits it', async () => {
+    const id = await accountsApp.handlers['account-create']({
+      name: 'Old Account',
+    });
+
+    const row = await db.first<Pick<db.DbAccount, 'type'>>(
+      'SELECT type FROM accounts WHERE id = ?',
+      [id],
+    );
+    expect(row?.type == null || row.type === '').toBe(true);
+  });
+
+  it('rejects an unknown type on account-create', async () => {
+    await expect(
+      accountsApp.handlers['account-create']({
+        name: 'Mystery',
+        type: 'loan',
+      }),
+    ).rejects.toThrow('Invalid account type');
+  });
+
+  it('updates type on an existing account', async () => {
+    await db.insertAccount({
+      id: 'visa',
+      name: 'Visa',
+      type: 'credit',
+    });
+
+    await accountsApp.handlers['account-update']({
+      id: 'visa',
+      type: 'checking',
+    });
+
+    const row = await db.first<Pick<db.DbAccount, 'type'>>(
+      'SELECT type FROM accounts WHERE id = ?',
+      ['visa'],
+    );
+    expect(row?.type).toBe('checking');
+  });
+
+  it('sets a type on an account that did not have one', async () => {
+    await db.insertAccount({ id: 'old', name: 'Old Checking' });
+
+    await accountsApp.handlers['account-update']({
+      id: 'old',
+      type: 'checking',
+    });
+
+    const row = await db.first<Pick<db.DbAccount, 'type'>>(
+      'SELECT type FROM accounts WHERE id = ?',
+      ['old'],
+    );
+    expect(row?.type).toBe('checking');
+  });
+
+  it('rejects an unknown type on account-update', async () => {
+    await db.insertAccount({ id: 'visa', name: 'Visa', type: 'credit' });
+
+    await expect(
+      accountsApp.handlers['account-update']({
+        id: 'visa',
+        type: 'loan',
+      }),
+    ).rejects.toThrow('Invalid account type');
+  });
+
+  it('leaves an empty type alone until the user sets one', async () => {
+    await db.insertAccount({ id: 'old', name: 'Old Checking' });
+
+    await accountsApp.handlers['account-update']({
+      id: 'old',
+      name: 'Old Checking renamed',
+    });
+
+    const row = await db.first<Pick<db.DbAccount, 'type' | 'name'>>(
+      'SELECT type, name FROM accounts WHERE id = ?',
+      ['old'],
+    );
+    expect(row?.name).toBe('Old Checking renamed');
+    expect(row?.type == null || row.type === '').toBe(true);
+  });
+
+  it('turns tracking off when a tracked card is changed away from credit', async () => {
+    await db.insertAccount({
+      id: 'visa',
+      name: 'Visa',
+      type: 'credit',
+      debt_tracking: 1,
+    });
+
+    await accountsApp.handlers['account-update']({
+      id: 'visa',
+      type: 'checking',
+    });
+
+    const row = await db.first<Pick<db.DbAccount, 'type' | 'debt_tracking'>>(
+      'SELECT type, debt_tracking FROM accounts WHERE id = ?',
+      ['visa'],
+    );
+    expect(row?.type).toBe('checking');
+    expect(row?.debt_tracking).toBe(0);
+    expect(
+      (await accountsApp.handlers['accounts-get']()).find(
+        account => account.id === 'visa',
+      )?.debt_tracking,
+    ).toBe(0);
+  });
+
+  it('turns tracking off even if the type change still asks to keep it on', async () => {
+    await db.insertAccount({
+      id: 'visa',
+      name: 'Visa',
+      type: 'credit',
+      debt_tracking: 1,
+    });
+
+    await accountsApp.handlers['account-update']({
+      id: 'visa',
+      type: 'savings',
+      debt_tracking: 1,
+    });
+
+    expect(await trackingFlag('visa')).toBe(0);
+  });
+
   it('defaults tracking off on new on-budget credit cards', async () => {
     await db.insertAccount({ id: 'card', name: 'Visa', type: 'credit' });
 

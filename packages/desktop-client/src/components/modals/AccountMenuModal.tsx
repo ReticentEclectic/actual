@@ -1,11 +1,17 @@
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
+import { styles } from '@actual-app/components/styles';
+import { Text } from '@actual-app/components/text';
+import { theme } from '@actual-app/components/theme';
+import { spacing } from '@actual-app/components/tokens';
+import { View } from '@actual-app/components/view';
 import {
   canToggleCreditCardTracking,
   isCreditCardTrackingEnabled,
 } from '@actual-app/core/shared/account-tracking';
 
 import { useUpdateAccountMutation } from '#accounts';
+import { AccountTypeSelect } from '#components/accounts/AccountTypeSelect';
 import { MobileSheet } from '#components/mobile/MobileSheet';
 import { MobileSheetNotes } from '#components/mobile/MobileSheetNotes';
 import { MobileSheetRow } from '#components/mobile/MobileSheetRow';
@@ -70,6 +76,28 @@ export function AccountMenuModal({
           {notes && <MobileSheetNotes notes={notes} />}
 
           <MobileSheetSection>
+            <View
+              style={{
+                width: '100%',
+                minHeight: styles.mobileMinHeight,
+                justifyContent: 'center',
+                padding: `${spacing.sm}px ${spacing.lg}px`,
+                borderTop: `1px solid ${theme.tooltipBorder}`,
+                gap: spacing.sm,
+              }}
+            >
+              <Text style={{ ...styles.mediumText, color: theme.pageText }}>
+                <Trans>Type</Trans>
+              </Text>
+              <AccountTypeSelect
+                value={account.type}
+                onChange={type =>
+                  updateAccount({
+                    account: { id: account.id, type },
+                  })
+                }
+              />
+            </View>
             {!isEditingTitle && (
               <MobileSheetRow label={t('Rename')} onPress={editTitle} />
             )}

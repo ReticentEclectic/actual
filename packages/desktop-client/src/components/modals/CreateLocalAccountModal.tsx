@@ -13,6 +13,8 @@ import { Input } from '@actual-app/components/input';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
 import { View } from '@actual-app/components/view';
+import { DEFAULT_ACCOUNT_TYPE } from '@actual-app/core/shared/account-types';
+import type { AccountType } from '@actual-app/core/shared/account-types';
 import {
   amountToInteger,
   integerToAmount,
@@ -22,6 +24,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { accountGroupQueries } from '#account-groups';
 import { useCreateAccountMutation } from '#accounts';
+import { AccountTypeSelect } from '#components/accounts/AccountTypeSelect';
 import {
   AccountGroupAutocomplete,
   NEW_ACCOUNT_GROUP_ID,
@@ -65,6 +68,7 @@ export function CreateLocalAccountModal({
   const { data: groups = [] } = useAccountGroups();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
+  const [type, setType] = useState<AccountType>(DEFAULT_ACCOUNT_TYPE);
   const [offbudget, setOffbudget] = useState(initialOffBudget);
   const [balance, setBalance] = useState('0');
   const { isNarrowWidth } = useResponsive();
@@ -110,6 +114,7 @@ export function CreateLocalAccountModal({
           name,
           balance: toRelaxedNumber(balance),
           offBudget: offbudget,
+          type,
           accountGroupId:
             accountGroupId !== PENDING_GROUP_ID ? accountGroupId : null,
           newAccountGroupName:
@@ -197,6 +202,10 @@ export function CreateLocalAccountModal({
                   {nameError}
                 </FormError>
               )}
+
+              <InlineField label={t('Type')} width="100%">
+                <AccountTypeSelect value={type} onChange={setType} />
+              </InlineField>
 
               <View
                 style={{

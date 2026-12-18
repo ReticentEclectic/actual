@@ -63,6 +63,40 @@ function renderMenu(target: AccountEntity, extras: AccountEntity[] = []) {
   );
 }
 
+describe('AccountMenuModal account type', () => {
+  beforeEach(() => {
+    updateAccount.mockClear();
+  });
+
+  it('lets the user change type on an existing account', async () => {
+    const user = userEvent.setup();
+    const visa = account('Visa', { type: 'credit' });
+    renderMenu(visa);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Credit Card' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Checking / Cash' }));
+
+    await waitFor(() =>
+      expect(updateAccount).toHaveBeenCalledWith({
+        account: { id: visa.id, type: 'checking' },
+      }),
+    );
+  });
+
+  it('shows Not set when type is empty', async () => {
+    renderMenu(account('Bank of America'));
+
+    expect(
+      await screen.findByRole('button', { name: 'Not set' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Enable credit card tracking' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe('AccountMenuModal credit card tracking', () => {
   beforeEach(() => {
     updateAccount.mockClear();

@@ -906,6 +906,7 @@ class AccountInternal extends PureComponent<
       | 'toggle-net-worth-chart'
       | 'manage-columns'
       | 'account-group'
+      | 'set-account-type'
       | 'enable-credit-card-tracking'
       | 'disable-credit-card-tracking',
   ) => {
@@ -951,6 +952,18 @@ class AccountInternal extends PureComponent<
           pushModal({
             modal: {
               name: 'account-groups',
+              options: {
+                accountId,
+              },
+            },
+          }),
+        );
+        break;
+      case 'set-account-type':
+        this.props.dispatch(
+          pushModal({
+            modal: {
+              name: 'edit-account-type',
               options: {
                 accountId,
               },

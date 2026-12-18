@@ -747,6 +747,7 @@ type AccountMenuProps = {
       | 'toggle-net-worth-chart'
       | 'manage-columns'
       | 'account-group'
+      | 'set-account-type'
       | 'enable-credit-card-tracking'
       | 'disable-credit-card-tracking',
   ) => void;
@@ -791,6 +792,10 @@ function AccountMenu({
         {
           name: 'account-group',
           text: t('Set account group'),
+        },
+        {
+          name: 'set-account-type',
+          text: t('Set account type'),
         },
         ...(canToggleCreditCardTracking(account)
           ? isCreditCardTrackingEnabled(account)

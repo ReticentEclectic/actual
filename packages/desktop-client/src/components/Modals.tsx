@@ -41,6 +41,7 @@ import { CreateAccountModal } from './modals/CreateAccountModal';
 import { CreateEncryptionKeyModal } from './modals/CreateEncryptionKeyModal';
 import { CreateLocalAccountModal } from './modals/CreateLocalAccountModal';
 import { EditUserAccess } from './modals/EditAccess';
+import { EditAccountTypeModal } from './modals/EditAccountTypeModal';
 import { EditFieldModal } from './modals/EditFieldModal';
 import { EditRuleModal } from './modals/EditRuleModal';
 import { EditUserFinanceApp } from './modals/EditUser';
@@ -156,6 +157,9 @@ export function Modals() {
 
         case 'account-groups':
           return <AccountGroupsModal key={key} {...modal.options} />;
+
+        case 'edit-account-type':
+          return <EditAccountTypeModal key={key} {...modal.options} />;
 
         case 'account-group-menu':
           return <AccountGroupMenuModal key={key} {...modal.options} />;
