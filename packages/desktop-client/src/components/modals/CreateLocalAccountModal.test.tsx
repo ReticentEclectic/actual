@@ -53,6 +53,17 @@ describe('CreateLocalAccountModal type picker', () => {
     createAccount.mockClear();
   });
 
+  it('says off budget cannot be changed later, not type', async () => {
+    renderCreate();
+
+    expect(
+      await screen.findByText(/Off budget cannot be changed later/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/This cannot be changed later/i),
+    ).not.toBeInTheDocument();
+  });
+
   it('creates an account as Checking / Cash by default', async () => {
     const user = userEvent.setup();
     renderCreate();

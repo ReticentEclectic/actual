@@ -253,7 +253,7 @@ export function CreateLocalAccountModal({
                     </Text>
                     <Text style={{ display: 'block' }}>
                       <Trans>
-                        This cannot be changed later. See{' '}
+                        Off budget cannot be changed later. See{' '}
                         <Link
                           variant="external"
                           linkColor="muted"
