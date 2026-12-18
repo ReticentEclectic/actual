@@ -193,6 +193,7 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
             <View data-testid="card-minimum-input">
               <AmountInput
                 value={minimumPayment ?? 0}
+                sign="+"
                 onUpdate={value => {
                   void send('account-card-set-minimum', {
                     accountId: account.id,
@@ -289,6 +290,7 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
               </Text>
               <AmountInput
                 value={planExtraDraft}
+                sign="+"
                 onUpdate={setPlanExtraDraft}
                 style={{ width: 140 }}
               />

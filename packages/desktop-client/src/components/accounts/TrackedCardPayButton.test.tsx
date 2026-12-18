@@ -1,4 +1,5 @@
 import { generateAccount } from '@actual-app/core/mocks';
+import { send } from '@actual-app/core/platform/client/connection';
 import type { AccountEntity } from '@actual-app/core/types/models';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -189,5 +190,64 @@ describe('TrackedCardPayButton', () => {
     expect(
       screen.queryByTestId('card-planned-input-visa'),
     ).not.toBeInTheDocument();
+  });
+
+  it('saves a typed minimum payment as a positive amount', async () => {
+    const user = userEvent.setup();
+    vi.mocked(send).mockResolvedValue(undefined);
+    render(
+      <TestProviders>
+        <TrackedCardPayButton
+          account={account('Visa', { type: 'credit', debt_tracking: 1 })}
+        />
+      </TestProviders>,
+    );
+
+    await user.click(screen.getByLabelText('Edit minimum payment'));
+    const input = screen
+      .getByTestId('card-minimum-input')
+      .querySelector('input');
+    expect(input).not.toBeNull();
+    await user.clear(input!);
+    await user.type(input!, '50');
+    await user.tab();
+
+    expect(send).toHaveBeenCalledWith(
+      'account-card-set-minimum',
+      expect.objectContaining({
+        accountId: 'visa',
+        minimumPayment: 5000,
+      }),
+    );
+  });
+
+  it('saves a typed monthly extra as a positive amount', async () => {
+    const user = userEvent.setup();
+    vi.mocked(send).mockResolvedValue(undefined);
+    render(
+      <TestProviders>
+        <TrackedCardPayButton
+          account={account('Visa', { type: 'credit', debt_tracking: 1 })}
+        />
+      </TestProviders>,
+    );
+
+    await user.click(screen.getByTestId('card-paydown-plan-edit'));
+    const extraInput = screen
+      .getByText('Monthly extra (Planned target)')
+      .parentElement?.querySelector('input');
+    expect(extraInput).not.toBeNull();
+    await user.clear(extraInput!);
+    await user.type(extraInput!, '40');
+    await user.tab();
+    await user.click(screen.getByTestId('card-paydown-plan-save'));
+
+    expect(send).toHaveBeenCalledWith(
+      'account-card-set-paydown-plan',
+      expect.objectContaining({
+        accountId: 'visa',
+        monthlyExtra: 4000,
+      }),
+    );
   });
 });
