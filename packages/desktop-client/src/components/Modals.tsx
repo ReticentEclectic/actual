@@ -79,6 +79,7 @@ import { OpenIDEnableModal } from './modals/OpenIDEnableModal';
 import { OutOfSyncMigrationsModal } from './modals/OutOfSyncMigrationsModal';
 import { PasswordEnableModal } from './modals/PasswordEnableModal';
 import { PayeeAutocompleteModal } from './modals/PayeeAutocompleteModal';
+import { PayTrackedCardModal } from './modals/PayTrackedCardModal';
 import { PluggyAiInitialiseModal } from './modals/PluggyAiInitialiseModal';
 import { ScheduledTransactionMenuModal } from './modals/ScheduledTransactionMenuModal';
 import { SelectLinkedAccountsModal } from './modals/SelectLinkedAccountsModal';
@@ -160,6 +161,9 @@ export function Modals() {
 
         case 'edit-account-type':
           return <EditAccountTypeModal key={key} {...modal.options} />;
+
+        case 'pay-tracked-card':
+          return <PayTrackedCardModal key={key} {...modal.options} />;
 
         case 'account-group-menu':
           return <AccountGroupMenuModal key={key} {...modal.options} />;

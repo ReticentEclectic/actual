@@ -23,6 +23,7 @@ import {
 } from '#accounts';
 import { markAccountRead } from '#accounts/accountsSlice';
 import * as reconciliation from '#accounts/reconciliation';
+import { TrackedCardPayButton } from '#components/accounts/TrackedCardPayButton';
 import { ReconcilingBanner } from '#components/mobile/accounts/ReconcilingBanner';
 import { TransactionListWithBalances } from '#components/mobile/transactions/TransactionListWithBalances';
 import { useAccountPreviewTransactions } from '#hooks/useAccountPreviewTransactions';
@@ -316,6 +317,7 @@ function TransactionListWithPreviews({
 
   return (
     <>
+      <TrackedCardPayButton account={account} />
       {isReconciling && (
         <ReconcilingBanner
           account={account}

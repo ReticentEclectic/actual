@@ -164,6 +164,27 @@ describe('AccountMenuModal credit card tracking', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('offers Pay card when tracking is on', async () => {
+    renderMenu(account('Visa', { type: 'credit', debt_tracking: 1 }));
+
+    expect(
+      await screen.findByRole('button', { name: 'Pay card' }),
+    ).toBeInTheDocument();
+  });
+
+  it('hides Pay card when tracking is off', async () => {
+    renderMenu(account('Visa', { type: 'credit', debt_tracking: 0 }));
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'Enable credit card tracking',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Pay card' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('turns tracking off again on a tracked on-budget card', async () => {
     const user = userEvent.setup();
     const visa = account('Visa', { type: 'credit', debt_tracking: 1 });

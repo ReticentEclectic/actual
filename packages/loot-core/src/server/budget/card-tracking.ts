@@ -73,11 +73,29 @@ function fundedCellName(accountId: string): string {
   return `card-funded-${accountId}`;
 }
 
+function paidCellName(accountId: string): string {
+  return `card-paid-${accountId}`;
+}
+
 function reservedCellName(accountId: string): string {
   return `card-reserved-${accountId}`;
 }
 
 export const CARD_GROUP_RESERVED = 'card-group-reserved';
+
+/**
+ * Remaining reserved-to-pay after this month's Funded spend, last
+ * month's leftover, and payments. Payments spend Funded first (all
+ * reserved is Funded until Planned exists). Extra payment beyond
+ * reserved is ignored here so leftover cannot go negative.
+ */
+export function computeReservedToPay(
+  funded: number,
+  prevReserved: number,
+  paid: number,
+): number {
+  return Math.max(0, number(funded) + number(prevReserved) - number(paid));
+}
 
 /** On-budget credit card ids (open or closed), stable order. */
 export function getOnBudgetCreditCardIds(): string[] {
@@ -245,6 +263,48 @@ function computeFundedForMonth(
   return computeFundedCardSpend(categories, trackedIds).fundedByAccount;
 }
 
+/**
+ * Transfers onto a tracked card this month (positive amount on the
+ * card). Those payments spend reserved-to-pay. Cash advances (negative
+ * on the card) are ignored. Parent split rows are skipped so child
+ * amounts are not double-counted.
+ */
+export function getCardPaymentsForMonth(
+  month: string,
+  accountId: string,
+): number {
+  const { start, end } = monthUtils.bounds(month);
+  const rows = db.runQuery<{ amount: number }>(
+    `SELECT SUM(t.amount) AS amount
+       FROM v_transactions_internal_alive t
+      WHERE t.account = ?
+        AND t.date >= ${start} AND t.date <= ${end}
+        AND t.transfer_id IS NOT NULL
+        AND t.amount > 0
+        AND IFNULL(t.is_parent, 0) = 0`,
+    [accountId],
+    true,
+  );
+  return rows[0]?.amount || 0;
+}
+
+export function getReservedToPay(accountId: string, month: string): number {
+  const sheetName = monthUtils.sheetForMonth(month);
+  return number(
+    sheet.get().getCellValue(sheetName, reservedCellName(accountId)),
+  );
+}
+
+function monthFromTransactionDate(date: unknown): string | null {
+  if (typeof date === 'number') {
+    return monthUtils.monthFromDate(db.fromDateRepr(date));
+  }
+  if (typeof date === 'string' && date !== '') {
+    return monthUtils.getMonth(date);
+  }
+  return null;
+}
+
 function createGroupReservedCell(sheetName: string, accountIds: string[]) {
   sheet.get().createDynamic(sheetName, CARD_GROUP_RESERVED, {
     initialValue: 0,
@@ -281,14 +341,31 @@ function createAccountCells(
     },
   });
 
+  sheet.get().createDynamic(sheetName, paidCellName(accountId), {
+    initialValue: 0,
+    run: () => {
+      if (!getTrackedCreditCardIds().includes(accountId)) {
+        return 0;
+      }
+      return getCardPaymentsForMonth(month, accountId);
+    },
+  });
+
   sheet.get().createDynamic(sheetName, reservedCellName(accountId), {
     initialValue: 0,
     dependencies: [
       fundedCellName(accountId),
+      paidCellName(accountId),
       `${prevSheetName}!${reservedCellName(accountId)}`,
     ],
-    run: (funded: unknown, prevReserved: unknown) =>
-      safeNumber(number(funded) + number(prevReserved)),
+    run: (funded: unknown, paid: unknown, prevReserved: unknown) =>
+      safeNumber(
+        computeReservedToPay(
+          number(funded),
+          number(prevReserved),
+          number(paid),
+        ),
+      ),
   });
 }
 
@@ -324,19 +401,31 @@ export function createMonthCardCells(
   }
 }
 
-function recomputeFunded(months: Iterable<string>, accountIds: string[]) {
+function recomputeCardCells(months: Iterable<string>, accountIds: string[]) {
   for (const month of months) {
     const sheetName = monthUtils.sheetForMonth(month);
     for (const accountId of accountIds) {
-      const name = resolveName(sheetName, fundedCellName(accountId));
-      if (sheet.get().hasCell(name)) {
-        sheet.get().recompute(name);
+      for (const cell of [fundedCellName(accountId), paidCellName(accountId)]) {
+        const name = resolveName(sheetName, cell);
+        if (sheet.get().hasCell(name)) {
+          sheet.get().recompute(name);
+        }
       }
     }
     const groupName = resolveName(sheetName, CARD_GROUP_RESERVED);
     if (sheet.get().hasCell(groupName)) {
       sheet.get().recompute(groupName);
     }
+  }
+}
+
+function recomputePaidCell(month: string, accountId: string) {
+  const name = resolveName(
+    monthUtils.sheetForMonth(month),
+    paidCellName(accountId),
+  );
+  if (sheet.get().hasCell(name)) {
+    sheet.get().recompute(name);
   }
 }
 
@@ -390,12 +479,43 @@ export function handleCardAccountChange(
 
   if (isCredit || wasCredit) {
     if (trackingChanged || wasCredit !== isCredit || !oldValue) {
-      recomputeFunded(months, [
+      recomputeCardCells(months, [
         newValue.id,
         ...(oldValue ? [oldValue.id] : []),
       ]);
     }
   }
+}
+
+const CARD_PAYMENT_FIELDS = new Set([
+  'date',
+  'acct',
+  'amount',
+  'transferred_id',
+  'tombstone',
+  'isParent',
+]);
+
+export function handleCardTransactionChange(
+  transaction: {
+    date?: number | string | null;
+    acct?: string | null;
+  },
+  changedFields: Set<string>,
+) {
+  if (!transaction.acct) {
+    return;
+  }
+  if (![...changedFields].some(field => CARD_PAYMENT_FIELDS.has(field))) {
+    return;
+  }
+
+  const month = monthFromTransactionDate(transaction.date);
+  if (!month) {
+    return;
+  }
+
+  recomputePaidCell(month, transaction.acct);
 }
 
 export function handleCardCategoryChange(
@@ -458,6 +578,7 @@ export function cardReservedValues(sheetName: string) {
     ) {
       values.push(value(reservedCellName(accountId)));
       values.push(value(fundedCellName(accountId)));
+      values.push(value(paidCellName(accountId)));
     }
   }
   return values;

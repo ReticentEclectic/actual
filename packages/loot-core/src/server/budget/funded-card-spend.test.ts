@@ -317,6 +317,7 @@ describe('funded card spend reserved to pay', () => {
     const jan = monthUtils.sheetForMonth(month);
     expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
     expect(sheet.getCellValue(jan, 'sum-amount-clothes')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(4000);
   });
 
   it('reserves split children that are categorized to a funded envelope', async () => {
@@ -564,5 +565,317 @@ describe('tracking off keeps current credit card budget behavior', () => {
     expect(sheet.getCellValue(jan, 'leftover-food')).toBe(-350000);
     expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(-350000);
     expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+  });
+
+  it('keeps today\'s transfer behavior when paying an untracked card', async () => {
+    await setupUntracked();
+
+    await db.insertTransaction({
+      date: '2017-01-01',
+      account: 'checking',
+      amount: 200000,
+      category: 'salary',
+    });
+    await setBudget({ category: 'food', month, amount: 10000 });
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'food',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    const leftoverBefore = sheet.getCellValue(jan, 'leftover-food');
+    const toBudgetBefore = sheet.getCellValue(jan, 'to-budget');
+
+    await db.insertTransaction({
+      id: 'pay-out',
+      date: '2017-01-15',
+      account: 'checking',
+      amount: -4000,
+      transfer_id: 'pay-in',
+    });
+    await db.insertTransaction({
+      id: 'pay-in',
+      date: '2017-01-15',
+      account: 'card',
+      amount: 4000,
+      transfer_id: 'pay-out',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    expect(sheet.getCellValue(jan, 'leftover-food')).toBe(leftoverBefore);
+    expect(sheet.getCellValue(jan, 'to-budget')).toBe(toBudgetBefore);
+    expect(sheet.getCellValue(jan, 'sum-amount-food')).toBe(-4000);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(0);
+  });
+});
+
+async function payCard({
+  amount,
+  date = '2017-01-15',
+  cardId = 'card',
+  fromId = 'checking',
+}: {
+  amount: number;
+  date?: string;
+  cardId?: string;
+  fromId?: string;
+}) {
+  const suffix = `${cardId}-${date}-${amount}-${Math.random().toString(16).slice(2)}`;
+  const outId = `pay-out-${suffix}`;
+  const inId = `pay-in-${suffix}`;
+  await db.insertTransaction({
+    id: outId,
+    date,
+    account: fromId,
+    amount: -amount,
+    transfer_id: inId,
+  });
+  await db.insertTransaction({
+    id: inId,
+    date,
+    account: cardId,
+    amount,
+    transfer_id: outId,
+  });
+  await sheet.waitOnSpreadsheet();
+  return { outId, inId };
+}
+
+describe('paying a tracked card spends reserved-to-pay', () => {
+  it('zeros reserved when the funded amount is paid', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    const toBudgetBefore = sheet.getCellValue(jan, 'to-budget');
+
+    await payCard({ amount: 4000 });
+
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(4000);
+    expect(sheet.getCellValue(jan, 'card-funded-card')).toBe(4000);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-group-reserved')).toBe(0);
+    expect(sheet.getCellValue(jan, 'sum-amount-clothes')).toBe(-4000);
+    expect(sheet.getCellValue(jan, 'leftover-clothes')).toBe(6000);
+    expect(sheet.getCellValue(jan, 'to-budget')).toBe(toBudgetBefore);
+  });
+
+  it('reduces reserved by a partial payment', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+    await payCard({ amount: 1500 });
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(1500);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(2500);
+    expect(sheet.getCellValue(jan, 'card-group-reserved')).toBe(2500);
+  });
+
+  it('clamps reserved at zero when payment is more than reserved', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+    await payCard({ amount: 6000 });
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(6000);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+  });
+
+  it('spends carried reserved in a later month', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    const feb = monthUtils.sheetForMonth('2017-02');
+    expect(sheet.getCellValue(feb, 'card-reserved-card')).toBe(4000);
+
+    await payCard({ amount: 4000, date: '2017-02-05' });
+
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(4000);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(0);
+    expect(sheet.getCellValue(feb, 'card-funded-card')).toBe(0);
+    expect(sheet.getCellValue(feb, 'card-paid-card')).toBe(4000);
+    expect(sheet.getCellValue(feb, 'card-reserved-card')).toBe(0);
+  });
+
+  it('restores reserved when the payment transfer is deleted', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+    const { inId, outId } = await payCard({ amount: 4000 });
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+
+    await db.deleteTransaction({ id: inId });
+    await db.deleteTransaction({ id: outId });
+    await sheet.waitOnSpreadsheet();
+
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(4000);
+  });
+
+  it('updates reserved when the payment amount changes', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+    const { inId, outId } = await payCard({ amount: 4000 });
+
+    await db.updateTransaction({ id: inId, amount: 2500 });
+    await db.updateTransaction({ id: outId, amount: -2500 });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(2500);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(1500);
+  });
+
+  it('sums more than one payment in the same month', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -7000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+    await payCard({ amount: 2000, date: '2017-01-16' });
+    await payCard({ amount: 3000, date: '2017-01-20' });
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(5000);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(2000);
+  });
+
+  it('does not spend reserved on a cash advance off the card', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    await db.insertTransaction({
+      id: 'advance-out',
+      date: '2017-01-16',
+      account: 'card',
+      amount: -2500,
+      transfer_id: 'advance-in',
+    });
+    await db.insertTransaction({
+      id: 'advance-in',
+      date: '2017-01-16',
+      account: 'checking',
+      amount: 2500,
+      transfer_id: 'advance-out',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(4000);
+  });
+
+  it('pays only the card that received the transfer', async () => {
+    await setupEnvelopeBudget({
+      extraAccounts: [
+        { id: 'amex', name: 'Amex', type: 'credit', debt_tracking: 1 },
+      ],
+    });
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'amex',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await db.insertTransaction({
+      date: '2017-01-11',
+      account: 'card',
+      amount: -3000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+    await payCard({ amount: 4000, cardId: 'amex' });
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-reserved-amex')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(3000);
+    expect(sheet.getCellValue(jan, 'card-group-reserved')).toBe(3000);
+  });
+
+  it('keeps spend in the original category after a payment', async () => {
+    await setupEnvelopeBudget();
+    await incomeAndBudget(10000);
+
+    await db.insertTransaction({
+      date: '2017-01-10',
+      account: 'card',
+      amount: -4000,
+      category: 'clothes',
+    });
+    await sheet.waitOnSpreadsheet();
+    await payCard({ amount: 4000 });
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'sum-amount-clothes')).toBe(-4000);
+    expect(sheet.getCellValue(jan, 'total-spent')).toBe(-4000);
   });
 });
