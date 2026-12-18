@@ -93,6 +93,7 @@ export type Modal =
       name: 'pay-tracked-card';
       options: {
         accountId: AccountEntity['id'];
+        defaultAmount?: number;
       };
     }
   | {

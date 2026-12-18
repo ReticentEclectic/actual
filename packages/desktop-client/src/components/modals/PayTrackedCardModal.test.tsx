@@ -59,7 +59,7 @@ function renderPay(accounts: AccountEntity[], accountId: string) {
 describe('PayTrackedCardModal', () => {
   beforeEach(() => {
     payCard.mockClear();
-    sheetValues = { 'card-reserved-visa': 4000 };
+    sheetValues = { 'card-reserved-visa': 4000, 'card-debt-visa': 0 };
   });
 
   it('pays reserved money from the default checking account', async () => {
@@ -69,9 +69,7 @@ describe('PayTrackedCardModal', () => {
     renderPay([visa, checking], visa.id);
 
     expect(
-      await screen.findByText(
-        /Pay this card with money already reserved from funded spending/,
-      ),
+      await screen.findByText(/Payments spend reserved money first/),
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Pay' }));
@@ -85,13 +83,31 @@ describe('PayTrackedCardModal', () => {
     );
   });
 
-  it('does not submit when reserved is zero', async () => {
-    sheetValues = { 'card-reserved-visa': 0 };
+  it('does not submit when reserved and unfunded are both zero', async () => {
+    sheetValues = { 'card-reserved-visa': 0, 'card-debt-visa': 0 };
     const visa = account('Visa', { type: 'credit', debt_tracking: 1 });
     const checking = account('Checking', { type: 'checking' });
     renderPay([visa, checking], visa.id);
 
     expect(await screen.findByRole('button', { name: 'Pay' })).toBeDisabled();
     expect(payCard).not.toHaveBeenCalled();
+  });
+
+  it('pays unfunded debt when reserved is zero', async () => {
+    const user = userEvent.setup();
+    sheetValues = { 'card-reserved-visa': 0, 'card-debt-visa': 5000 };
+    const visa = account('Visa', { type: 'credit', debt_tracking: 1 });
+    const checking = account('Checking', { type: 'checking' });
+    renderPay([visa, checking], visa.id);
+
+    await user.click(await screen.findByRole('button', { name: 'Pay' }));
+
+    await waitFor(() =>
+      expect(payCard).toHaveBeenCalledWith({
+        accountId: 'visa',
+        fromAccountId: 'checking',
+        amount: 5000,
+      }),
+    );
   });
 });

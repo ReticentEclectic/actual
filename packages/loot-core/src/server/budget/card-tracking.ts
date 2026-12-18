@@ -125,12 +125,45 @@ export function excludedCategoryOverspend(
   return Math.min(0, number(leftover) + number(unfunded));
 }
 
-/** Running unfunded debt: this month's unfunded spend plus last month. */
+/**
+ * Payment dollars beyond Funded + Planned Available. Those extra
+ * dollars pay down unfunded debt. Reserved leftovers stay non-negative.
+ */
+export function computeExtraPaid({
+  paid,
+  funded,
+  planned,
+  prevFundedRemaining,
+  prevPlannedRemaining,
+}: {
+  paid: number;
+  funded: number;
+  planned: number;
+  prevFundedRemaining: number;
+  prevPlannedRemaining: number;
+}): number {
+  const reservedBefore =
+    number(prevFundedRemaining) +
+    number(funded) +
+    number(prevPlannedRemaining) +
+    number(planned);
+  return Math.max(0, number(paid) - reservedBefore);
+}
+
+/**
+ * Running unfunded debt: this month's unfunded spend plus last month,
+ * minus extra payments beyond reserved. Not clamped to the account
+ * balance — opening credits can leave unfunded larger than |balance|.
+ */
 export function computeUnfundedDebt(
   thisMonthUnfunded: number,
   prevDebt: number,
+  extraPaid = 0,
 ): number {
-  return Math.max(0, number(thisMonthUnfunded) + number(prevDebt));
+  return Math.max(
+    0,
+    number(thisMonthUnfunded) + number(prevDebt) - number(extraPaid),
+  );
 }
 
 export const CARD_GROUP_RESERVED = 'card-group-reserved';
@@ -495,6 +528,13 @@ export function getReservedToPay(accountId: string, month: string): number {
   );
 }
 
+export function getUnfundedDebt(accountId: string, month: string): number {
+  const sheetName = monthUtils.sheetForMonth(month);
+  return number(
+    sheet.get().getCellValue(sheetName, debtAccountCellName(accountId)),
+  );
+}
+
 function monthFromTransactionDate(date: unknown): string | null {
   if (typeof date === 'number') {
     return monthUtils.monthFromDate(db.fromDateRepr(date));
@@ -680,18 +720,39 @@ function createAccountCells(
       safeNumber(number(fundedRemaining) + number(plannedRemaining)),
   });
 
-  sheet.get().createDynamic(sheetName, debtAccountCellName(accountId), {
+  // Recreate so existing months pick up extra-payment reduction.
+  recreateDynamic(sheetName, debtAccountCellName(accountId), {
     initialValue: 0,
     dependencies: [
       unfundedAccountCellName(accountId),
       `${prevSheetName}!${debtAccountCellName(accountId)}`,
+      fundedCellName(accountId),
+      plannedCellName(accountId),
+      paidCellName(accountId),
+      `${prevSheetName}!${fundedRemainingCellName(accountId)}`,
+      `${prevSheetName}!${plannedRemainingCellName(accountId)}`,
     ],
-    run: (unfunded: unknown, prevDebt: unknown) => {
+    run: (
+      unfunded: unknown,
+      prevDebt: unknown,
+      funded: unknown,
+      planned: unknown,
+      paid: unknown,
+      prevFundedRemaining: unknown,
+      prevPlannedRemaining: unknown,
+    ) => {
       if (!getTrackedCreditCardIds().includes(accountId)) {
         return 0;
       }
+      const extraPaid = computeExtraPaid({
+        paid: number(paid),
+        funded: number(funded),
+        planned: number(planned),
+        prevFundedRemaining: number(prevFundedRemaining),
+        prevPlannedRemaining: number(prevPlannedRemaining),
+      });
       return safeNumber(
-        computeUnfundedDebt(number(unfunded), number(prevDebt)),
+        computeUnfundedDebt(number(unfunded), number(prevDebt), extraPaid),
       );
     },
   });
@@ -779,6 +840,8 @@ function recomputeCardCells(months: Iterable<string>, accountIds: string[]) {
         paidCellName(accountId),
         fundedRemainingCellName(accountId),
         plannedRemainingCellName(accountId),
+        reservedCellName(accountId),
+        debtAccountCellName(accountId),
       ]) {
         const name = resolveName(sheetName, cell);
         if (sheet.get().hasCell(name)) {

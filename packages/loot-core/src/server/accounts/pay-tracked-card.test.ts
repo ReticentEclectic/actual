@@ -147,7 +147,7 @@ describe('account-pay-tracked-card', () => {
     expect(sheet.getCellValue(jan, 'card-paid-card')).toBe(1500);
   });
 
-  it('rejects paying more than reserved', async () => {
+  it('rejects paying more than reserved plus unfunded debt', async () => {
     await setupTrackedCard();
 
     await expect(
@@ -157,7 +157,83 @@ describe('account-pay-tracked-card', () => {
         amount: 5000,
         date: '2017-01-15',
       }),
-    ).rejects.toThrow('reserved amount');
+    ).rejects.toThrow('reserved plus unfunded');
+  });
+
+  it('pays unfunded debt after reserved is gone and reduces Unfunded', async () => {
+    await setupTrackedCard();
+    await db.insertCategory({
+      id: 'tech',
+      name: 'Tech',
+      cat_group: 'expenses',
+    });
+    await db.insertTransaction({
+      date: '2017-01-12',
+      account: 'card',
+      amount: -5000,
+      category: 'tech',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(4000);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(5000);
+
+    await accountsApp.handlers['account-pay-tracked-card']({
+      accountId: 'card',
+      fromAccountId: 'checking',
+      amount: 4000,
+      date: '2017-01-15',
+    });
+    await sheet.waitOnSpreadsheet();
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(5000);
+
+    await accountsApp.handlers['account-pay-tracked-card']({
+      accountId: 'card',
+      fromAccountId: 'checking',
+      amount: 2000,
+      date: '2017-01-16',
+    });
+    await sheet.waitOnSpreadsheet();
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(3000);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+  });
+
+  it('defaults to unfunded when reserved is zero', async () => {
+    await setupTrackedCard();
+    await accountsApp.handlers['account-pay-tracked-card']({
+      accountId: 'card',
+      fromAccountId: 'checking',
+      amount: 4000,
+      date: '2017-01-15',
+    });
+    await db.insertCategory({
+      id: 'tech',
+      name: 'Tech',
+      cat_group: 'expenses',
+    });
+    await db.insertTransaction({
+      date: '2017-01-12',
+      account: 'card',
+      amount: -2500,
+      category: 'tech',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    const jan = monthUtils.sheetForMonth(month);
+    expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(2500);
+
+    const result = await accountsApp.handlers['account-pay-tracked-card']({
+      accountId: 'card',
+      fromAccountId: 'checking',
+      date: '2017-01-16',
+    });
+    await sheet.waitOnSpreadsheet();
+
+    expect(result.amount).toBe(2500);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(0);
   });
 
   it('rejects a zero or negative amount', async () => {

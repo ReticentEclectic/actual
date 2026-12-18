@@ -1,4 +1,5 @@
 import {
+  computeExtraPaid,
   computeFundedCardSpend,
   computeReservedToPay,
   computeUnfundedDebt,
@@ -320,8 +321,40 @@ describe('computeUnfundedDebt', () => {
     expect(computeUnfundedDebt(5000, 350000)).toBe(355000);
   });
 
+  it('subtracts extra payments beyond reserved', () => {
+    expect(computeUnfundedDebt(5000, 0, 2000)).toBe(3000);
+    expect(computeUnfundedDebt(0, 5000, 5000)).toBe(0);
+  });
+
   it('clamps at zero', () => {
     expect(computeUnfundedDebt(0, 0)).toBe(0);
+    expect(computeUnfundedDebt(1000, 0, 5000)).toBe(0);
+  });
+});
+
+describe('computeExtraPaid', () => {
+  it('is zero while payment stays within Funded plus Planned', () => {
+    expect(
+      computeExtraPaid({
+        paid: 4000,
+        funded: 4000,
+        planned: 0,
+        prevFundedRemaining: 0,
+        prevPlannedRemaining: 0,
+      }),
+    ).toBe(0);
+  });
+
+  it('counts payment beyond reserved as extra', () => {
+    expect(
+      computeExtraPaid({
+        paid: 7000,
+        funded: 4000,
+        planned: 1000,
+        prevFundedRemaining: 0,
+        prevPlannedRemaining: 0,
+      }),
+    ).toBe(2000);
   });
 });
 

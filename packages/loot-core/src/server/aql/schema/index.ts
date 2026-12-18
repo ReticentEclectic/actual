@@ -211,6 +211,18 @@ export const schema = {
     account: f('id', { ref: 'accounts', required: true }),
     amount: f('integer', { default: 0 }),
   },
+  /**
+   * Account-side paydown configuration for a tracked card. Planned
+   * dollars are still assigned on the budget; this only stores targets.
+   */
+  card_account_meta: {
+    id: f('id'),
+    minimum_payment: f('integer'),
+    minimum_payment_month: f('integer'),
+    plan_monthly_extra: f('integer'),
+    plan_target_month: f('integer'),
+    tombstone: f('boolean'),
+  },
   dashboard_pages: {
     id: f('id'),
     name: f('string'),
