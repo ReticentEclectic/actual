@@ -469,6 +469,28 @@ export async function createBudget(months) {
     meta.createdMonths.add(month);
   });
 
+  // Months built earlier in this session may still have a pre-unfunded
+  // last-month-overspent formula (createDynamic early-returns). Refresh
+  // those cells and ensure unfunded-cat deps exist.
+  if (budgetType === 'envelope') {
+    const expenseCategories = categories.filter(cat => !cat.is_income);
+    for (const month of months) {
+      if (monthsToCreate.includes(month)) {
+        continue;
+      }
+      const sheetName = monthUtils.sheetForMonth(month);
+      const prevSheetName = monthUtils.sheetForMonth(
+        monthUtils.prevMonth(month),
+      );
+      cardTracking.createMonthCardCells(sheetName, prevSheetName, month);
+      envelopeBudget.createLastMonthOverspent(
+        expenseCategories,
+        prevSheetName,
+        sheetName,
+      );
+    }
+  }
+
   sheet.get().setMeta(meta);
   sheet.endTransaction();
 
@@ -507,7 +529,10 @@ export async function createAllBudgets() {
   const createdMonths = meta.createdMonths || new Set();
   const newMonths = range.filter(m => !createdMonths.has(m));
 
-  if (newMonths.length > 0) {
+  // Always run createBudget: new months get full setup, and existing
+  // months refresh last-month-overspent so a stale pre-unfunded formula
+  // cannot keep taking next month's To Budget.
+  if (newMonths.length > 0 || createdMonths.size > 0) {
     await createBudget(range);
   }
 
