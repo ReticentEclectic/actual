@@ -58,6 +58,7 @@ import type { TableRef } from './Account';
 import { Balances } from './Balance';
 import { BalanceHistoryGraph } from './BalanceHistoryGraph';
 import { ReconcileMenu, ReconcilingMessage } from './Reconcile';
+import { TrackedCardPayButton } from './TrackedCardPayButton';
 
 type AccountHeaderProps = {
   tableRef: TableRef;
@@ -323,6 +324,7 @@ export function AccountHeader({
               isFiltered={isFiltered}
               filteredAmount={filteredAmount}
             />
+            {account && <TrackedCardPayButton account={account} />}
           </View>
 
           <BalanceHistoryGraph

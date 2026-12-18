@@ -5,6 +5,7 @@ import * as asyncStorage from '#platform/server/asyncStorage';
 import * as connection from '#platform/server/connection';
 import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
+import { getReservedToPay } from '#server/budget/card-tracking';
 import * as db from '#server/db';
 import {
   APIError,
@@ -18,6 +19,7 @@ import { del, get, post } from '#server/post';
 import { getPrefs } from '#server/prefs';
 import { getServer } from '#server/server-config';
 import { batchMessages } from '#server/sync';
+import { batchUpdateTransactions } from '#server/transactions';
 import { undoable, withUndo } from '#server/undo';
 import { normalizeAccountType } from '#shared/account-types';
 import { isNonProductionEnvironment } from '#shared/environment';
@@ -91,6 +93,7 @@ export type AccountHandlers = {
   'simplefin-batch-sync': typeof simpleFinBatchSync;
   'transactions-import': typeof importTransactions;
   'account-unlink': typeof unlinkAccount;
+  'account-pay-tracked-card': typeof payTrackedCard;
 };
 
 async function updateAccount({
@@ -787,6 +790,95 @@ async function closeAccount({
 
 async function reopenAccount({ id }: { id: AccountEntity['id'] }) {
   await db.update('accounts', { id, closed: 0 });
+}
+
+async function payTrackedCard({
+  accountId,
+  fromAccountId,
+  amount,
+  date,
+}: {
+  accountId: AccountEntity['id'];
+  fromAccountId: AccountEntity['id'];
+  amount?: number;
+  date?: string;
+}): Promise<{ id: TransactionEntity['id']; amount: number }> {
+  const card = await db.first<
+    Pick<
+      db.DbAccount,
+      'id' | 'type' | 'offbudget' | 'closed' | 'tombstone' | 'debt_tracking'
+    >
+  >(
+    'SELECT id, type, offbudget, closed, tombstone, debt_tracking FROM accounts WHERE id = ?',
+    [accountId],
+  );
+
+  if (!card || card.tombstone === 1) {
+    throw new Error('Account not found.');
+  }
+  if (
+    card.type !== 'credit' ||
+    card.offbudget === 1 ||
+    card.closed === 1 ||
+    card.debt_tracking !== 1
+  ) {
+    throw new Error(
+      'Payments can only be recorded on an open on-budget tracked credit card.',
+    );
+  }
+
+  if (fromAccountId === accountId) {
+    throw new Error('Pay from a different account.');
+  }
+
+  const fromAccount = await db.first<
+    Pick<db.DbAccount, 'id' | 'offbudget' | 'closed' | 'tombstone'>
+  >('SELECT id, offbudget, closed, tombstone FROM accounts WHERE id = ?', [
+    fromAccountId,
+  ]);
+  if (!fromAccount || fromAccount.tombstone === 1 || fromAccount.closed === 1) {
+    throw new Error('Source account not found.');
+  }
+  if (fromAccount.offbudget === 1) {
+    throw new Error('Pay from an on-budget account.');
+  }
+
+  const paymentDate = date || monthUtils.currentDay();
+  const reserved = getReservedToPay(
+    accountId,
+    monthUtils.getMonth(paymentDate),
+  );
+  const payAmount = amount ?? reserved;
+
+  if (!Number.isInteger(payAmount) || payAmount <= 0) {
+    throw new Error('Payment amount must be greater than zero.');
+  }
+  if (payAmount > reserved) {
+    throw new Error('Payment cannot be more than the reserved amount.');
+  }
+
+  const transferPayee = await db.first<Pick<db.DbPayee, 'id'>>(
+    'SELECT id FROM payees WHERE transfer_acct = ? AND tombstone = 0',
+    [accountId],
+  );
+  if (!transferPayee) {
+    throw new Error(`Transfer payee with account ID ${accountId} not found.`);
+  }
+
+  const id = uuidv4();
+  await batchUpdateTransactions({
+    added: [
+      {
+        id,
+        payee: transferPayee.id,
+        amount: -payAmount,
+        account: fromAccountId,
+        date: paymentDate,
+      },
+    ],
+  });
+
+  return { id, amount: payAmount };
 }
 
 async function moveAccount({
@@ -1988,3 +2080,4 @@ app.method('accounts-bank-sync', accountsBankSync);
 app.method('simplefin-batch-sync', simpleFinBatchSync);
 app.method('transactions-import', mutator(undoable(importTransactions)));
 app.method('account-unlink', mutator(unlinkAccount));
+app.method('account-pay-tracked-card', mutator(undoable(payTrackedCard)));

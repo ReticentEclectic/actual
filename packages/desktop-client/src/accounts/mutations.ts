@@ -190,6 +190,44 @@ export function useUpdateAccountMutation() {
   });
 }
 
+type PayTrackedCardPayload = {
+  accountId: AccountEntity['id'];
+  fromAccountId: AccountEntity['id'];
+  amount?: number;
+  date?: string;
+};
+
+export function usePayTrackedCardMutation() {
+  const queryClient = useQueryClient();
+  const dispatch = useDispatch();
+  const { t } = useTranslation();
+
+  return useMutation({
+    mutationFn: async ({
+      accountId,
+      fromAccountId,
+      amount,
+      date,
+    }: PayTrackedCardPayload) => {
+      return send('account-pay-tracked-card', {
+        accountId,
+        fromAccountId,
+        amount,
+        date,
+      });
+    },
+    onSuccess: () => invalidateQueries(queryClient),
+    onError: error => {
+      console.error('Error paying tracked card:', error);
+      dispatchErrorNotification(
+        dispatch,
+        t('There was an error recording the card payment. Please try again.'),
+        error,
+      );
+    },
+  });
+}
+
 type MoveAccountPayload = {
   id: AccountEntity['id'];
   targetId: AccountEntity['id'] | null;

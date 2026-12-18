@@ -240,6 +240,8 @@ function handleTransactionChange(transaction, changedFields) {
       .get()
       .recompute(resolveName(sheetName, 'sum-amount-' + transaction.category));
   }
+
+  cardTracking.handleCardTransactionChange(transaction, changedFields);
 }
 
 function handleCategoryMappingChange(months, oldValue, newValue) {

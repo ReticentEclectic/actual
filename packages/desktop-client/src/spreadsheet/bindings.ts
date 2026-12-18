@@ -207,6 +207,7 @@ export const envelopeBudget = {
 
   cardReserved: envelopeParametrizedField('card-reserved'),
   cardFunded: envelopeParametrizedField('card-funded'),
+  cardPaid: envelopeParametrizedField('card-paid'),
   cardGroupReserved: 'card-group-reserved',
 } satisfies BudgetType<'envelope-budget'>;
 
@@ -235,5 +236,6 @@ export const trackingBudget = {
 
   cardReserved: trackingParametrizedField('card-reserved'),
   cardFunded: trackingParametrizedField('card-funded'),
+  cardPaid: trackingParametrizedField('card-paid'),
   cardGroupReserved: 'card-group-reserved',
 } satisfies BudgetType<'tracking-budget'>;

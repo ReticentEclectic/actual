@@ -137,6 +137,21 @@ export function AccountMenuModal({
                 }
               />
             )}
+            {isCreditCardTrackingEnabled(account) && !account.closed && (
+              <MobileSheetRow
+                label={t('Pay card')}
+                onPress={() =>
+                  dispatch(
+                    pushModal({
+                      modal: {
+                        name: 'pay-tracked-card',
+                        options: { accountId: account.id },
+                      },
+                    }),
+                  )
+                }
+              />
+            )}
             {onReconcile && (
               <MobileSheetRow
                 label={t('Reconcile')}

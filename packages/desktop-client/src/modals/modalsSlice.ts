@@ -90,6 +90,12 @@ export type Modal =
       };
     }
   | {
+      name: 'pay-tracked-card';
+      options: {
+        accountId: AccountEntity['id'];
+      };
+    }
+  | {
       name: 'account-group-menu';
       options: {
         groupId: AccountGroupEntity['id'];
