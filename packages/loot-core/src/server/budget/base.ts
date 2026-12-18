@@ -451,6 +451,10 @@ export async function createBudget(months) {
       }
     });
 
+    // Unfunded-category cells must exist before last-month-overspent
+    // is created so next month can exclude tracked-card overspend.
+    cardTracking.createMonthCardCells(sheetName, prevSheetName, month);
+
     if (budgetType === 'envelope') {
       envelopeBudget.createSummary(
         groups,
@@ -461,8 +465,6 @@ export async function createBudget(months) {
     } else {
       trackingBudget.createSummary(groups, sheetName);
     }
-
-    cardTracking.createMonthCardCells(sheetName, prevSheetName, month);
 
     meta.createdMonths.add(month);
   });

@@ -57,6 +57,8 @@ export type Spreadsheets = {
     'card-reserved': number;
     'card-funded': number;
     'card-paid': number;
+    'card-unfunded': number;
+    'card-debt': number;
     'card-group-reserved': number;
   };
   'tracking-budget': {
@@ -84,6 +86,8 @@ export type Spreadsheets = {
     'card-reserved': number;
     'card-funded': number;
     'card-paid': number;
+    'card-unfunded': number;
+    'card-debt': number;
     'card-group-reserved': number;
   };
   [`balance`]: {

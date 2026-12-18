@@ -28,6 +28,10 @@ export type CategorySpendByAccount = {
 export type FundedCardSpend = {
   /** Funded tracked-card spend per account (positive cents). */
   fundedByAccount: Map<string, number>;
+  /** Unfunded tracked-card spend per account (positive cents). */
+  unfundedByAccount: Map<string, number>;
+  /** Unfunded tracked-card spend per category (positive cents). */
+  unfundedByCategory: Map<string, number>;
 };
 
 function spendMap(
@@ -79,6 +83,41 @@ function paidCellName(accountId: string): string {
 
 function reservedCellName(accountId: string): string {
   return `card-reserved-${accountId}`;
+}
+
+function unfundedAccountCellName(accountId: string): string {
+  return `card-unfunded-${accountId}`;
+}
+
+function debtAccountCellName(accountId: string): string {
+  return `card-debt-${accountId}`;
+}
+
+export function unfundedCategoryCellName(categoryId: string): string {
+  return `card-unfunded-cat-${categoryId}`;
+}
+
+/**
+ * Unfunded tracked-card overspend does not take next month's To Budget
+ * unless the category is carrying the overspend (Rollover).
+ */
+export function excludedCategoryOverspend(
+  leftover: unknown,
+  carryover: unknown,
+  unfunded: unknown,
+): number {
+  if (carryover) {
+    return 0;
+  }
+  return Math.min(0, number(leftover) + number(unfunded));
+}
+
+/** Running unfunded debt: this month's unfunded spend plus last month. */
+export function computeUnfundedDebt(
+  thisMonthUnfunded: number,
+  prevDebt: number,
+): number {
+  return Math.max(0, number(thisMonthUnfunded) + number(prevDebt));
 }
 
 export const CARD_GROUP_RESERVED = 'card-group-reserved';
@@ -139,9 +178,9 @@ function fundedDependencies(categoryIds: string[]): string[] {
 
 /**
  * Waterfill: non-tracked spend consumes category capacity first, then
- * tracked cards (stable account-id order). Only the funded slice of
- * tracked-card spend is returned — unfunded overspend is left to
- * current Actual leftover / next-month To Budget.
+ * tracked cards (stable account-id order). Funded spend is reserved to
+ * pay the card. Unfunded tracked-card overspend becomes unfunded debt
+ * and is excluded from next month's To Budget.
  */
 export function computeFundedCardSpend(
   categories: CategorySpendByAccount[],
@@ -152,10 +191,15 @@ export function computeFundedCardSpend(
   const fundedByAccount = new Map<string, number>(
     trackedIds.map(id => [id, 0]),
   );
+  const unfundedByAccount = new Map<string, number>(
+    trackedIds.map(id => [id, 0]),
+  );
+  const unfundedByCategory = new Map<string, number>();
 
   for (const category of categories) {
     const spends = spendMap(category.spendByAccount);
     let remaining = category.budgeted + category.carryIn;
+    let categoryUnfunded = 0;
 
     const nonTrackedAccountIds = [...spends.keys()]
       .filter(id => !trackedSet.has(id))
@@ -192,10 +236,21 @@ export function computeFundedCardSpend(
           (fundedByAccount.get(accountId) || 0) + funded,
         );
       }
+      if (unfunded > 0) {
+        unfundedByAccount.set(
+          accountId,
+          (unfundedByAccount.get(accountId) || 0) + unfunded,
+        );
+        categoryUnfunded += unfunded;
+      }
+    }
+
+    if (categoryUnfunded > 0) {
+      unfundedByCategory.set(category.categoryId, categoryUnfunded);
     }
   }
 
-  return { fundedByAccount };
+  return { fundedByAccount, unfundedByAccount, unfundedByCategory };
 }
 
 /**
@@ -236,10 +291,10 @@ export function getCategoryAccountSpendForMonth(
   return byCategory;
 }
 
-function computeFundedForMonth(
+function computeCardSpendForMonth(
   month: string,
   sheetName: string,
-): Map<string, number> {
+): FundedCardSpend {
   const trackedIds = getTrackedCreditCardIds();
   const expenseIds = getExpenseCategoryIds();
   const spendByCategory = getCategoryAccountSpendForMonth(month);
@@ -260,7 +315,7 @@ function computeFundedForMonth(
     };
   });
 
-  return computeFundedCardSpend(categories, trackedIds).fundedByAccount;
+  return computeFundedCardSpend(categories, trackedIds);
 }
 
 /**
@@ -337,7 +392,26 @@ function createAccountCells(
       if (!getTrackedCreditCardIds().includes(accountId)) {
         return 0;
       }
-      return computeFundedForMonth(month, sheetName).get(accountId) || 0;
+      return (
+        computeCardSpendForMonth(month, sheetName).fundedByAccount.get(
+          accountId,
+        ) || 0
+      );
+    },
+  });
+
+  sheet.get().createDynamic(sheetName, unfundedAccountCellName(accountId), {
+    initialValue: 0,
+    dependencies: fundedDependencies(expenseIds),
+    run: () => {
+      if (!getTrackedCreditCardIds().includes(accountId)) {
+        return 0;
+      }
+      return (
+        computeCardSpendForMonth(month, sheetName).unfundedByAccount.get(
+          accountId,
+        ) || 0
+      );
     },
   });
 
@@ -367,6 +441,37 @@ function createAccountCells(
         ),
       ),
   });
+
+  sheet.get().createDynamic(sheetName, debtAccountCellName(accountId), {
+    initialValue: 0,
+    dependencies: [
+      unfundedAccountCellName(accountId),
+      `${prevSheetName}!${debtAccountCellName(accountId)}`,
+    ],
+    run: (unfunded: unknown, prevDebt: unknown) => {
+      if (!getTrackedCreditCardIds().includes(accountId)) {
+        return 0;
+      }
+      return safeNumber(
+        computeUnfundedDebt(number(unfunded), number(prevDebt)),
+      );
+    },
+  });
+}
+
+function createUnfundedCategoryCell(
+  categoryId: string,
+  sheetName: string,
+  month: string,
+) {
+  sheet.get().createDynamic(sheetName, unfundedCategoryCellName(categoryId), {
+    initialValue: 0,
+    dependencies: [`leftover-${categoryId}`, `sum-amount-${categoryId}`],
+    run: () =>
+      computeCardSpendForMonth(month, sheetName).unfundedByCategory.get(
+        categoryId,
+      ) || 0,
+  });
 }
 
 function addGroupDependency(sheetName: string, accountId: string) {
@@ -385,6 +490,13 @@ function addGroupDependency(sheetName: string, accountId: string) {
 export function createBlankCardCells(sheetName: string, accountIds: string[]) {
   for (const accountId of accountIds) {
     sheet.get().createStatic(sheetName, reservedCellName(accountId), 0);
+    sheet.get().createStatic(sheetName, unfundedAccountCellName(accountId), 0);
+    sheet.get().createStatic(sheetName, debtAccountCellName(accountId), 0);
+  }
+  for (const categoryId of getExpenseCategoryIds()) {
+    sheet
+      .get()
+      .createStatic(sheetName, unfundedCategoryCellName(categoryId), 0);
   }
 }
 
@@ -396,20 +508,34 @@ export function createMonthCardCells(
   const accountIds = getOnBudgetCreditCardIds();
   const expenseIds = getExpenseCategoryIds();
   createGroupReservedCell(sheetName, accountIds);
+  for (const categoryId of expenseIds) {
+    createUnfundedCategoryCell(categoryId, sheetName, month);
+  }
   for (const accountId of accountIds) {
     createAccountCells(accountId, sheetName, prevSheetName, month, expenseIds);
   }
 }
 
 function recomputeCardCells(months: Iterable<string>, accountIds: string[]) {
+  const expenseIds = getExpenseCategoryIds();
   for (const month of months) {
     const sheetName = monthUtils.sheetForMonth(month);
     for (const accountId of accountIds) {
-      for (const cell of [fundedCellName(accountId), paidCellName(accountId)]) {
+      for (const cell of [
+        fundedCellName(accountId),
+        unfundedAccountCellName(accountId),
+        paidCellName(accountId),
+      ]) {
         const name = resolveName(sheetName, cell);
         if (sheet.get().hasCell(name)) {
           sheet.get().recompute(name);
         }
+      }
+    }
+    for (const categoryId of expenseIds) {
+      const name = resolveName(sheetName, unfundedCategoryCellName(categoryId));
+      if (sheet.get().hasCell(name)) {
+        sheet.get().recompute(name);
       }
     }
     const groupName = resolveName(sheetName, CARD_GROUP_RESERVED);
@@ -444,6 +570,8 @@ export function ensureAccountCardCells(
   const blankSheet = (sheet.get().meta() as SheetMeta).blankSheet;
   if (blankSheet) {
     sheet.get().createStatic(blankSheet, reservedCellName(accountId), 0);
+    sheet.get().createStatic(blankSheet, unfundedAccountCellName(accountId), 0);
+    sheet.get().createStatic(blankSheet, debtAccountCellName(accountId), 0);
   }
 }
 
@@ -540,22 +668,30 @@ export function handleCardCategoryChange(
   }
 
   const accountIds = getOnBudgetCreditCardIds();
-  if (accountIds.length === 0) {
-    return;
-  }
-
   const deps = fundedDependencies([newValue.id]);
+  const blankSheet = (sheet.get().meta() as SheetMeta).blankSheet;
+  if (added && blankSheet) {
+    sheet
+      .get()
+      .createStatic(blankSheet, unfundedCategoryCellName(newValue.id), 0);
+  }
   for (const month of months) {
     const sheetName = monthUtils.sheetForMonth(month);
+    if (added) {
+      createUnfundedCategoryCell(newValue.id, sheetName, month);
+    }
     for (const accountId of accountIds) {
-      const cell = fundedCellName(accountId);
-      if (!sheet.get().hasCell(resolveName(sheetName, cell))) {
-        continue;
-      }
-      if (added) {
-        sheet.get().addDependencies(sheetName, cell, deps);
-      } else {
-        sheet.get().removeDependencies(sheetName, cell, deps);
+      const fundedName = fundedCellName(accountId);
+      const unfundedName = unfundedAccountCellName(accountId);
+      for (const cell of [fundedName, unfundedName]) {
+        if (!sheet.get().hasCell(resolveName(sheetName, cell))) {
+          continue;
+        }
+        if (added) {
+          sheet.get().addDependencies(sheetName, cell, deps);
+        } else {
+          sheet.get().removeDependencies(sheetName, cell, deps);
+        }
       }
     }
   }
@@ -579,6 +715,8 @@ export function cardReservedValues(sheetName: string) {
       values.push(value(reservedCellName(accountId)));
       values.push(value(fundedCellName(accountId)));
       values.push(value(paidCellName(accountId)));
+      values.push(value(unfundedAccountCellName(accountId)));
+      values.push(value(debtAccountCellName(accountId)));
     }
   }
   return values;

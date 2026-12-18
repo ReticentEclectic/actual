@@ -177,7 +177,9 @@ describe('funded card spend reserved to pay', () => {
     expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(10000);
     expect(sheet.getCellValue(jan, 'leftover-clothes')).toBe(-5000);
     expect(sheet.getCellValue(jan, 'to-budget')).toBe(toBudgetBefore);
-    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(-5000);
+    expect(sheet.getCellValue(jan, 'card-unfunded-card')).toBe(5000);
+    expect(sheet.getCellValue(jan, 'card-debt-card')).toBe(5000);
+    expect(sheet.getCellValue(feb, 'last-month-overspent')).toBe(0);
   });
 
   it('lets checking spend consume capacity before the card', async () => {
@@ -567,7 +569,7 @@ describe('tracking off keeps current credit card budget behavior', () => {
     expect(sheet.getCellValue(jan, 'card-reserved-card')).toBe(0);
   });
 
-  it('keeps today\'s transfer behavior when paying an untracked card', async () => {
+  it("keeps today's transfer behavior when paying an untracked card", async () => {
     await setupUntracked();
 
     await db.insertTransaction({
