@@ -176,19 +176,13 @@ describe('account paydown and extra payment', () => {
     ).rejects.toThrow('reserved plus uncovered');
   });
 
-  it('does not consume To Budget when storing a paydown plan', async () => {
+  it('does not consume To Budget or assign Planned when storing a payoff plan', async () => {
     await setupEnvelopeBudget();
     const jan = monthUtils.sheetForMonth(month);
     const toBudgetBefore = sheet.getCellValue(jan, 'to-budget');
 
-    await accountsApp.handlers['account-card-set-minimum']({
-      accountId: 'card',
-      minimumPayment: 2500,
-      month,
-    });
     await accountsApp.handlers['account-card-set-paydown-plan']({
       accountId: 'card',
-      monthlyExtra: 5000,
       targetMonth: '2018-06',
     });
     await sheet.waitOnSpreadsheet();
@@ -199,21 +193,19 @@ describe('account paydown and extra payment', () => {
     const meta = await accountsApp.handlers['account-card-get-meta']({
       accountId: 'card',
     });
-    expect(meta?.minimum_payment).toBe(2500);
-    expect(meta?.plan_monthly_extra).toBe(5000);
+    expect(meta?.plan_monthly_extra).toBeNull();
     expect(meta?.plan_target_month).toBe(201806);
+    expect(meta?.minimum_payment).toBeNull();
   });
 
-  it('clears a paydown plan without assigning Planned', async () => {
+  it('clears a payoff plan without assigning Planned', async () => {
     await setupEnvelopeBudget();
     await accountsApp.handlers['account-card-set-paydown-plan']({
       accountId: 'card',
-      monthlyExtra: 5000,
       targetMonth: '2018-06',
     });
     await accountsApp.handlers['account-card-set-paydown-plan']({
       accountId: 'card',
-      monthlyExtra: null,
       targetMonth: null,
     });
 
@@ -223,10 +215,30 @@ describe('account paydown and extra payment', () => {
     expect(meta?.plan_monthly_extra).toBeNull();
     expect(meta?.plan_target_month).toBeNull();
   });
+
+  it('clears a previously stored minimum when saving a payoff plan', async () => {
+    await setupEnvelopeBudget();
+    db.runQuery(
+      `INSERT INTO card_account_meta
+         (id, minimum_payment, minimum_payment_month, plan_monthly_extra, plan_target_month, tombstone)
+       VALUES ('card', 500000, 201701, 4000, NULL, 0)`,
+    );
+
+    await accountsApp.handlers['account-card-set-paydown-plan']({
+      accountId: 'card',
+      targetMonth: '2018-06',
+    });
+
+    const meta = await accountsApp.handlers['account-card-get-meta']({
+      accountId: 'card',
+    });
+    expect(meta?.minimum_payment).toBeNull();
+    expect(meta?.minimum_payment_month).toBeNull();
+  });
 });
 
 describe('account paydown with tracking off', () => {
-  it('rejects pay, minimum, and plan on a tracking-off card', async () => {
+  it('rejects pay and plan on a tracking-off card', async () => {
     await setupEnvelopeBudget({ debtTracking: 0 });
     await db.insertTransaction({
       date: '2017-01-12',
@@ -250,17 +262,8 @@ describe('account paydown with tracking off', () => {
     ).rejects.toThrow('tracked credit card');
 
     await expect(
-      accountsApp.handlers['account-card-set-minimum']({
-        accountId: 'card',
-        minimumPayment: 2500,
-        month,
-      }),
-    ).rejects.toThrow('tracked on-budget credit cards');
-
-    await expect(
       accountsApp.handlers['account-card-set-paydown-plan']({
         accountId: 'card',
-        monthlyExtra: 5000,
         targetMonth: '2018-06',
       }),
     ).rejects.toThrow('tracked on-budget credit cards');
@@ -298,33 +301,12 @@ describe('account paydown with tracking off', () => {
 });
 
 describe('account paydown edge cases', () => {
-  it('rejects a negative minimum or plan extra', async () => {
-    await setupEnvelopeBudget();
-
-    await expect(
-      accountsApp.handlers['account-card-set-minimum']({
-        accountId: 'card',
-        minimumPayment: -1,
-        month,
-      }),
-    ).rejects.toThrow('cannot be negative');
-
-    await expect(
-      accountsApp.handlers['account-card-set-paydown-plan']({
-        accountId: 'card',
-        monthlyExtra: -100,
-        targetMonth: null,
-      }),
-    ).rejects.toThrow('cannot be negative');
-  });
-
   it('rejects a malformed target month', async () => {
     await setupEnvelopeBudget();
 
     await expect(
       accountsApp.handlers['account-card-set-paydown-plan']({
         accountId: 'card',
-        monthlyExtra: 1000,
         targetMonth: 'June 2018',
       }),
     ).rejects.toThrow('YYYY-MM');

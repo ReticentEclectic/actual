@@ -159,6 +159,35 @@ function PayTrackedCardForm({
             <Trans>Enter an amount up to reserved plus uncovered</Trans>
           </FormError>
         )}
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginTop: spacing.sm,
+          }}
+        >
+          <Button
+            data-testid="pay-tracked-card-available"
+            isDisabled={reserved <= 0}
+            onPress={() => {
+              setAmount(reserved);
+              setHasAmountError(false);
+            }}
+          >
+            <Trans>Available</Trans>
+          </Button>
+          <Button
+            data-testid="pay-tracked-card-payoff"
+            isDisabled={maxPay <= 0}
+            onPress={() => {
+              setAmount(maxPay);
+              setHasAmountError(false);
+            }}
+          >
+            <Trans>Pay off</Trans>
+          </Button>
+        </View>
       </FormField>
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
         <Button

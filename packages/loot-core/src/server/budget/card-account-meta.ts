@@ -1,5 +1,5 @@
 import * as db from '#server/db';
-import { safeNumber } from '#shared/util';
+import * as monthUtils from '#shared/months';
 import type { AccountEntity, CardAccountMetaEntity } from '#types/models';
 
 import { getTrackedCreditCardIds } from './card-tracking';
@@ -11,7 +11,7 @@ function toDbMonth(month: string): number {
 function requireTrackedCard(accountId: AccountEntity['id']) {
   if (!getTrackedCreditCardIds().includes(accountId)) {
     throw new Error(
-      'Paydown settings can only be set on open tracked on-budget credit cards.',
+      'Payoff settings can only be set on open tracked on-budget credit cards.',
     );
   }
 }
@@ -64,65 +64,20 @@ async function upsertMeta(
   });
 }
 
-export async function setCardMinimumPayment({
-  accountId,
-  minimumPayment,
-  month,
-}: {
-  accountId: AccountEntity['id'];
-  minimumPayment: unknown;
-  month?: string;
-}): Promise<void> {
-  requireTrackedCard(accountId);
-
-  if (minimumPayment == null) {
-    await upsertMeta(accountId, {
-      minimum_payment: null,
-      minimum_payment_month: null,
-    });
-    return;
-  }
-
-  const amount = safeNumber(
-    typeof minimumPayment === 'number' ? minimumPayment : 0,
-  );
-  if (amount < 0) {
-    throw new Error('Minimum payment cannot be negative.');
-  }
-
-  await upsertMeta(accountId, {
-    minimum_payment: amount,
-    minimum_payment_month: month ? toDbMonth(month) : null,
-  });
-}
-
 export async function setCardPaydownPlan({
   accountId,
-  monthlyExtra,
   targetMonth,
 }: {
   accountId: AccountEntity['id'];
-  monthlyExtra: unknown;
   targetMonth: unknown;
 }): Promise<void> {
   requireTrackedCard(accountId);
 
-  let extra: number | null = null;
-  if (monthlyExtra != null && monthlyExtra !== '') {
-    extra = safeNumber(typeof monthlyExtra === 'number' ? monthlyExtra : 0);
-    if (extra < 0) {
-      throw new Error('Paydown extra cannot be negative.');
-    }
-    if (extra === 0) {
-      extra = null;
-    }
-  }
-
   let target: number | null = null;
   if (typeof targetMonth === 'string' && targetMonth.trim() !== '') {
     const trimmed = targetMonth.trim();
-    if (!/^\d{4}-\d{2}$/.test(trimmed)) {
-      throw new Error('Paydown target month must be YYYY-MM.');
+    if (!monthUtils.isValidYearMonth(trimmed)) {
+      throw new Error('Payoff target month must be YYYY-MM.');
     }
     target = toDbMonth(trimmed);
   } else if (typeof targetMonth === 'number' && targetMonth > 0) {
@@ -130,8 +85,10 @@ export async function setCardPaydownPlan({
   }
 
   await upsertMeta(accountId, {
-    plan_monthly_extra: extra,
+    plan_monthly_extra: null,
     plan_target_month: target,
+    minimum_payment: null,
+    minimum_payment_month: null,
   });
 }
 
