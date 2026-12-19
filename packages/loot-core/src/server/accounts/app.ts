@@ -7,7 +7,6 @@ import { logger } from '#platform/server/log';
 import { createApp } from '#server/app';
 import {
   getCardAccountMetaHandler,
-  setCardMinimumPayment,
   setCardPaydownPlan,
 } from '#server/budget/card-account-meta';
 import {
@@ -103,7 +102,6 @@ export type AccountHandlers = {
   'account-unlink': typeof unlinkAccount;
   'account-pay-tracked-card': typeof payTrackedCard;
   'account-card-get-meta': typeof getCardAccountMetaHandler;
-  'account-card-set-minimum': typeof setCardMinimumPayment;
   'account-card-set-paydown-plan': typeof setCardPaydownPlan;
 };
 
@@ -2093,10 +2091,6 @@ app.method('transactions-import', mutator(undoable(importTransactions)));
 app.method('account-unlink', mutator(unlinkAccount));
 app.method('account-pay-tracked-card', mutator(undoable(payTrackedCard)));
 app.method('account-card-get-meta', getCardAccountMetaHandler);
-app.method(
-  'account-card-set-minimum',
-  mutator(undoable(setCardMinimumPayment)),
-);
 app.method(
   'account-card-set-paydown-plan',
   mutator(undoable(setCardPaydownPlan)),

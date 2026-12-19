@@ -40,7 +40,11 @@ function account(
   return { ...generateAccount(name), id: name.toLowerCase(), ...overrides };
 }
 
-function renderPay(accounts: AccountEntity[], accountId: string) {
+function renderPay(
+  accounts: AccountEntity[],
+  accountId: string,
+  defaultAmount?: number,
+) {
   initServer({
     'accounts-get': async () => accounts,
   });
@@ -51,7 +55,10 @@ function renderPay(accounts: AccountEntity[], accountId: string) {
 
   render(
     <TestProviders queryClient={queryClient} store={store}>
-      <PayTrackedCardModal accountId={accountId} />
+      <PayTrackedCardModal
+        accountId={accountId}
+        defaultAmount={defaultAmount}
+      />
     </TestProviders>,
   );
 }
@@ -71,8 +78,13 @@ describe('PayTrackedCardModal', () => {
     expect(
       await screen.findByText(/Payments spend reserved money first/),
     ).toBeInTheDocument();
+    expect(
+      screen.getByTestId('pay-tracked-card-available'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('pay-tracked-card-payoff')).toBeInTheDocument();
+    expect(screen.queryByText('Minimum')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Pay' }));
+    await user.click(screen.getByRole('button', { name: /^Pay$/ }));
 
     await waitFor(() =>
       expect(payCard).toHaveBeenCalledWith({
@@ -89,7 +101,7 @@ describe('PayTrackedCardModal', () => {
     const checking = account('Checking', { type: 'checking' });
     renderPay([visa, checking], visa.id);
 
-    expect(await screen.findByRole('button', { name: 'Pay' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /^Pay$/ })).toBeDisabled();
     expect(payCard).not.toHaveBeenCalled();
   });
 
@@ -100,13 +112,51 @@ describe('PayTrackedCardModal', () => {
     const checking = account('Checking', { type: 'checking' });
     renderPay([visa, checking], visa.id);
 
-    await user.click(await screen.findByRole('button', { name: 'Pay' }));
+    await user.click(await screen.findByRole('button', { name: /^Pay$/ }));
 
     await waitFor(() =>
       expect(payCard).toHaveBeenCalledWith({
         accountId: 'visa',
         fromAccountId: 'checking',
         amount: 5000,
+      }),
+    );
+  });
+
+  it('fills Available and Pay off shortcuts and keeps the amount editable', async () => {
+    const user = userEvent.setup();
+    sheetValues = { 'card-reserved-visa': 4000, 'card-debt-visa': 350000 };
+    const visa = account('Visa', { type: 'credit', debt_tracking: 1 });
+    const checking = account('Checking', { type: 'checking' });
+    renderPay([visa, checking], visa.id, 4000);
+
+    await user.click(await screen.findByTestId('pay-tracked-card-payoff'));
+    await user.click(screen.getByRole('button', { name: /^Pay$/ }));
+
+    await waitFor(() =>
+      expect(payCard).toHaveBeenCalledWith({
+        accountId: 'visa',
+        fromAccountId: 'checking',
+        amount: 354000,
+      }),
+    );
+  });
+
+  it('uses the Available shortcut for reserved money', async () => {
+    const user = userEvent.setup();
+    sheetValues = { 'card-reserved-visa': 4000, 'card-debt-visa': 350000 };
+    const visa = account('Visa', { type: 'credit', debt_tracking: 1 });
+    const checking = account('Checking', { type: 'checking' });
+    renderPay([visa, checking], visa.id, 354000);
+
+    await user.click(await screen.findByTestId('pay-tracked-card-available'));
+    await user.click(screen.getByRole('button', { name: /^Pay$/ }));
+
+    await waitFor(() =>
+      expect(payCard).toHaveBeenCalledWith({
+        accountId: 'visa',
+        fromAccountId: 'checking',
+        amount: 4000,
       }),
     );
   });

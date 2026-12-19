@@ -3,12 +3,20 @@ import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { Button } from '@actual-app/components/button';
+import { FormError } from '@actual-app/components/form-error';
+import { Input } from '@actual-app/components/input';
 import { styles } from '@actual-app/components/styles';
 import { Text } from '@actual-app/components/text';
 import { theme } from '@actual-app/components/theme';
+import { Tooltip } from '@actual-app/components/tooltip';
 import { View } from '@actual-app/components/view';
 import { send } from '@actual-app/core/platform/client/connection';
 import { isCreditCardTrackingEnabled } from '@actual-app/core/shared/account-tracking';
+import {
+  amountOwedFromBalance,
+  computePayoffPlan,
+  dbMonthToYearMonth,
+} from '@actual-app/core/shared/card-payoff-plan';
 import * as monthUtils from '@actual-app/core/shared/months';
 import { q } from '@actual-app/core/shared/query';
 import type {
@@ -19,7 +27,8 @@ import type {
 import { FinancialText } from '#components/FinancialText';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { CellValue, CellValueText } from '#components/spreadsheet/CellValue';
-import { AmountInput } from '#components/util/AmountInput';
+import { MonthInput } from '#components/util/MonthInput';
+import { useAccountBalances } from '#hooks/useAccountBalances';
 import { useFormat } from '#hooks/useFormat';
 import { SheetNameProvider } from '#hooks/useSheetName';
 import { useSheetValue } from '#hooks/useSheetValue';
@@ -33,63 +42,60 @@ function cardBindings(budgetType: string | undefined) {
   return budgetType === 'tracking' ? trackingBudget : envelopeBudget;
 }
 
-function dbMonthToString(month: number | null | undefined): string {
-  if (month == null) {
-    return '';
-  }
-  const yyyy = Math.floor(month / 100);
-  const mm = String(month % 100).padStart(2, '0');
-  return `${yyyy}-${mm}`;
-}
-
-function formatHistoryMonth(month: number): string {
-  const yyyy = Math.floor(month / 100);
-  const mm = String(month % 100).padStart(2, '0');
-  return monthUtils.format(`${yyyy}-${mm}`, 'MMM yyyy');
+function formatHistoryMonth(month: string): string {
+  return monthUtils.format(month, 'MMM yyyy');
 }
 
 function MoneyPill({
   label,
   binding,
   testId,
+  hover,
   emphasizeDebt = false,
 }: {
   label: ReactNode;
   binding: string;
   testId: string;
+  hover: ReactNode;
   emphasizeDebt?: boolean;
 }) {
   return (
-    <Text
-      style={{
-        borderRadius: 4,
-        padding: '4px 6px',
-        color: theme.pillText,
-        backgroundColor: theme.pillBackground,
-      }}
+    <Tooltip
+      content={<Text>{hover}</Text>}
+      placement="bottom start"
+      style={{ ...styles.tooltip, lineHeight: 1.5, padding: '6px 10px' }}
     >
-      {label}{' '}
-      <CellValue<'envelope-budget' | 'tracking-budget', 'card-reserved'>
-        binding={binding as 'card-reserved'}
-        type="financial"
+      <Text
+        style={{
+          borderRadius: 4,
+          padding: '4px 6px',
+          color: theme.pillText,
+          backgroundColor: theme.pillBackground,
+        }}
       >
-        {props => (
-          <CellValueText
-            {...props}
-            data-testid={testId}
-            style={{
-              fontWeight: 600,
-              color:
-                emphasizeDebt &&
-                typeof props.value === 'number' &&
-                props.value > 0
-                  ? theme.errorText
-                  : undefined,
-            }}
-          />
-        )}
-      </CellValue>
-    </Text>
+        {label}{' '}
+        <CellValue<'envelope-budget' | 'tracking-budget', 'card-reserved'>
+          binding={binding as 'card-reserved'}
+          type="financial"
+        >
+          {props => (
+            <CellValueText
+              {...props}
+              data-testid={testId}
+              style={{
+                fontWeight: 600,
+                color:
+                  emphasizeDebt &&
+                  typeof props.value === 'number' &&
+                  props.value > 0
+                    ? theme.errorText
+                    : undefined,
+              }}
+            />
+          )}
+        </CellValue>
+      </Text>
+    </Tooltip>
   );
 }
 
@@ -109,12 +115,18 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
     useSheetValue<'envelope-budget' | 'tracking-budget', 'card-debt'>(
       bindings.cardDebt(account.id),
     ) ?? 0;
+  const plannedRemaining =
+    useSheetValue<
+      'envelope-budget' | 'tracking-budget',
+      'card-planned-remaining'
+    >(bindings.cardPlannedRemaining(account.id)) ?? 0;
+  const balances = useAccountBalances([account.id]);
+  const amountOwed = amountOwedFromBalance(balances[account.id] ?? 0);
 
   const [meta, setMeta] = useState<CardAccountMetaEntity | null>(null);
-  const [editingMinimum, setEditingMinimum] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
-  const [planExtraDraft, setPlanExtraDraft] = useState(0);
   const [planTargetDraft, setPlanTargetDraft] = useState('');
+  const [planMonthError, setPlanMonthError] = useState(false);
 
   useEffect(() => {
     const metaQuery = q('card_account_meta')
@@ -130,20 +142,47 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
     };
   }, [account.id]);
 
-  const minimumPayment = meta?.minimum_payment ?? null;
-  const hasPlan =
-    (meta?.plan_monthly_extra ?? 0) > 0 || meta?.plan_target_month != null;
+  const targetMonth =
+    meta?.plan_target_month != null
+      ? dbMonthToYearMonth(meta.plan_target_month)
+      : null;
+  const hasPlan = targetMonth != null;
+  const payoff = hasPlan
+    ? computePayoffPlan({
+        amountOwed,
+        targetMonth,
+        currentMonth,
+      })
+    : null;
   const canPay = reserved + uncovered > 0;
+  const showSplit = plannedRemaining > 0;
 
-  const openPayModal = (defaultAmount?: number) => {
+  const openPayModal = () => {
     dispatch(
       pushModal({
         modal: {
           name: 'pay-tracked-card',
-          options: { accountId: account.id, defaultAmount },
+          options: {
+            accountId: account.id,
+            defaultAmount: reserved > 0 ? reserved : uncovered,
+          },
         },
       }),
     );
+  };
+
+  const savePlan = () => {
+    const trimmed = planTargetDraft.trim();
+    if (!monthUtils.isValidYearMonth(trimmed)) {
+      setPlanMonthError(true);
+      return;
+    }
+    void send('account-card-set-paydown-plan', {
+      accountId: account.id,
+      targetMonth: trimmed,
+    });
+    setPlanMonthError(false);
+    setEditingPlan(false);
   };
 
   return (
@@ -169,74 +208,41 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
           binding={bindings.cardDebt(account.id)}
           testId={`card-uncovered-${account.id}`}
           emphasizeDebt
+          hover={
+            <Trans>
+              Amount owed that Payment Available does not cover. Credits and
+              income already in the balance count.
+            </Trans>
+          }
         />
         <MoneyPill
           label={<Trans>Payment Available</Trans>}
           binding={bindings.cardReserved(account.id)}
           testId={`card-reserved-to-pay-${account.id}`}
+          hover={<Trans>Reserved to pay this card, Funded plus Planned.</Trans>}
         />
-        <MoneyPill
-          label={<Trans>Funded</Trans>}
-          binding={bindings.cardFundedRemaining(account.id)}
-          testId={`card-funded-remaining-${account.id}`}
-        />
-        <MoneyPill
-          label={<Trans>Planned</Trans>}
-          binding={bindings.cardPlannedRemaining(account.id)}
-          testId={`card-planned-remaining-${account.id}`}
-        />
-        <View style={{ gap: 2, minWidth: 120 }}>
-          <Text style={{ ...styles.smallText, color: theme.pageTextLight }}>
-            <Trans>Minimum payment</Trans>
-          </Text>
-          {editingMinimum ? (
-            <View data-testid="card-minimum-input">
-              <AmountInput
-                value={minimumPayment ?? 0}
-                sign="+"
-                onUpdate={value => {
-                  void send('account-card-set-minimum', {
-                    accountId: account.id,
-                    minimumPayment: value,
-                    month: currentMonth,
-                  });
-                  setEditingMinimum(false);
-                }}
-                onEnter={(_e, amount) => {
-                  if (amount != null) {
-                    void send('account-card-set-minimum', {
-                      accountId: account.id,
-                      minimumPayment: amount,
-                      month: currentMonth,
-                    });
-                    setEditingMinimum(false);
-                  }
-                }}
-                focused
-                style={{ width: 120 }}
-              />
-            </View>
-          ) : (
-            <Button
-              variant="bare"
-              onPress={() => setEditingMinimum(true)}
-              style={{
-                justifyContent: 'flex-start',
-                padding: '2px 4px',
-                marginLeft: -4,
-              }}
-              aria-label={t('Edit minimum payment')}
-            >
-              <PrivacyFilter>
-                <FinancialText style={{ fontWeight: 600, ...styles.tnum }}>
-                  {minimumPayment == null
-                    ? t('Set…')
-                    : format(minimumPayment, 'financial')}
-                </FinancialText>
-              </PrivacyFilter>
-            </Button>
-          )}
-        </View>
+        {showSplit && (
+          <>
+            <MoneyPill
+              label={<Trans>Funded</Trans>}
+              binding={bindings.cardFundedRemaining(account.id)}
+              testId={`card-funded-remaining-${account.id}`}
+              hover={
+                <Trans>
+                  Leftover reserved money that came from funded category spend.
+                </Trans>
+              }
+            />
+            <MoneyPill
+              label={<Trans>Planned</Trans>}
+              binding={bindings.cardPlannedRemaining(account.id)}
+              testId={`card-planned-remaining-${account.id}`}
+              hover={
+                <Trans>Leftover extra principal assigned on the budget.</Trans>
+              }
+            />
+          </>
+        )}
       </View>
 
       <View
@@ -252,96 +258,81 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
           data-testid="pay-tracked-card"
           aria-label={t('Pay card')}
           isDisabled={!canPay}
-          onPress={() => openPayModal(reserved > 0 ? reserved : uncovered)}
+          onPress={openPayModal}
         >
           <Trans>Pay</Trans>
         </Button>
-        {uncovered > 0 && (
-          <Button
-            variant="normal"
-            data-testid="pay-tracked-card-uncovered"
-            onPress={() => openPayModal(reserved + uncovered)}
-          >
-            <Trans>Pay uncovered</Trans>
-          </Button>
-        )}
-        {minimumPayment != null && minimumPayment > 0 && (
-          <Button
-            variant="normal"
-            data-testid="pay-tracked-card-minimum"
-            onPress={() =>
-              openPayModal(Math.min(minimumPayment, reserved + uncovered))
-            }
-          >
-            <Trans>Pay minimum</Trans>
-          </Button>
-        )}
       </View>
 
-      <View style={{ gap: 6 }} data-testid="card-paydown-plan">
+      <View style={{ gap: 6 }} data-testid="card-payoff-plan">
         <Text style={{ fontWeight: 600, fontSize: 13 }}>
-          <Trans>Paydown plan</Trans>
+          <Trans>Payoff plan</Trans>
         </Text>
         {editingPlan ? (
           <View style={{ gap: 8 }}>
             <View style={{ gap: 2 }}>
               <Text style={{ ...styles.smallText, color: theme.pageTextLight }}>
-                <Trans>Monthly extra (Planned target)</Trans>
-              </Text>
-              <AmountInput
-                value={planExtraDraft}
-                sign="+"
-                onUpdate={setPlanExtraDraft}
-                style={{ width: 140 }}
-              />
-            </View>
-            <View style={{ gap: 2 }}>
-              <Text style={{ ...styles.smallText, color: theme.pageTextLight }}>
                 <Trans>Target month (YYYY-MM)</Trans>
               </Text>
-              <input
-                value={planTargetDraft}
-                onChange={e => setPlanTargetDraft(e.target.value)}
-                placeholder="2027-12"
-                aria-label={t('Target payoff month')}
+              <View
                 style={{
-                  width: 140,
-                  padding: '4px 8px',
-                  borderRadius: 4,
-                  border: `1px solid ${theme.formInputBorder}`,
-                  backgroundColor: theme.formInputBackground,
-                  color: theme.formInputText,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  flexWrap: 'wrap',
                 }}
-              />
+              >
+                <Input
+                  value={planTargetDraft}
+                  onChangeValue={value => {
+                    setPlanTargetDraft(value);
+                    setPlanMonthError(false);
+                  }}
+                  placeholder="2027-12"
+                  aria-label={t('Target payoff month')}
+                  data-testid="card-payoff-month-input"
+                  style={{ width: 140 }}
+                />
+                <MonthInput
+                  id="card-payoff-month-picker"
+                  value={
+                    monthUtils.isValidYearMonth(planTargetDraft.trim())
+                      ? planTargetDraft.trim()
+                      : ''
+                  }
+                  onChange={month => {
+                    setPlanTargetDraft(month);
+                    setPlanMonthError(false);
+                  }}
+                />
+              </View>
+              {planMonthError && (
+                <FormError>
+                  <Trans>Enter a target month as YYYY-MM.</Trans>
+                </FormError>
+              )}
             </View>
             <Text style={{ ...styles.smallText, color: theme.pageTextLight }}>
               <Trans>
-                Assign Planned dollars on the budget Card payments rows — not
-                here.
+                Planned is set on the budget Card payments rows. This plan does
+                not move money.
               </Trans>
             </Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Button
                 variant="primary"
-                data-testid="card-paydown-plan-save"
-                onPress={() => {
-                  const target =
-                    planTargetDraft.trim() === ''
-                      ? null
-                      : /^\d{4}-\d{2}$/.test(planTargetDraft.trim())
-                        ? planTargetDraft.trim()
-                        : null;
-                  void send('account-card-set-paydown-plan', {
-                    accountId: account.id,
-                    monthlyExtra: planExtraDraft > 0 ? planExtraDraft : null,
-                    targetMonth: target,
-                  });
-                  setEditingPlan(false);
-                }}
+                data-testid="card-payoff-plan-save"
+                onPress={savePlan}
               >
                 <Trans>Save plan</Trans>
               </Button>
-              <Button variant="bare" onPress={() => setEditingPlan(false)}>
+              <Button
+                variant="bare"
+                onPress={() => {
+                  setEditingPlan(false);
+                  setPlanMonthError(false);
+                }}
+              >
                 <Trans>Cancel</Trans>
               </Button>
               {hasPlan && (
@@ -350,10 +341,10 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
                   onPress={() => {
                     void send('account-card-set-paydown-plan', {
                       accountId: account.id,
-                      monthlyExtra: null,
                       targetMonth: null,
                     });
                     setEditingPlan(false);
+                    setPlanMonthError(false);
                   }}
                 >
                   <Trans>Clear</Trans>
@@ -370,36 +361,58 @@ function TrackedCardPayButtonInner({ account }: { account: AccountEntity }) {
               alignItems: 'center',
             }}
           >
-            {hasPlan ? (
-              <>
-                <Text style={{ ...styles.smallText, color: theme.pageText }}>
-                  {t('Extra {{amount}}/mo', {
-                    amount: format(meta?.plan_monthly_extra ?? 0, 'financial'),
-                  })}
-                </Text>
-                {meta?.plan_target_month != null && (
-                  <Text style={{ ...styles.smallText, color: theme.pageText }}>
-                    {t('Target {{month}}', {
-                      month: formatHistoryMonth(meta.plan_target_month),
-                    })}
-                  </Text>
-                )}
-              </>
+            {hasPlan && payoff?.status === 'past' ? (
+              <Text
+                style={{ ...styles.smallText, color: theme.warningText }}
+                data-testid="card-payoff-plan-past"
+              >
+                <Trans>
+                  The target month has passed. Choose a later month.
+                </Trans>
+              </Text>
+            ) : hasPlan && payoff?.status === 'ready' ? (
+              <Text
+                style={{ ...styles.smallText, color: theme.pageText }}
+                data-testid="card-payoff-plan-payment"
+              >
+                {t('Pay {{amount}} this month to pay off by {{month}}.', {
+                  amount: format(payoff.monthlyPayment, 'financial'),
+                  month: formatHistoryMonth(payoff.targetMonth),
+                })}
+              </Text>
+            ) : uncovered > 0 ? (
+              <Text
+                style={{ ...styles.smallText, color: theme.pageText }}
+                data-testid="card-uncovered-prompt"
+              >
+                <PrivacyFilter>
+                  <FinancialText>
+                    {t(
+                      '{{amount}} of this balance is not covered by Payment Available.',
+                      { amount: format(uncovered, 'financial') },
+                    )}
+                  </FinancialText>
+                </PrivacyFilter>
+              </Text>
             ) : (
               <Text style={{ ...styles.smallText, color: theme.pageTextLight }}>
-                <Trans>No paydown plan yet</Trans>
+                <Trans>No payoff plan yet</Trans>
               </Text>
             )}
             <Button
               variant="bare"
-              data-testid="card-paydown-plan-edit"
+              data-testid="card-payoff-plan-edit"
               onPress={() => {
-                setPlanExtraDraft(meta?.plan_monthly_extra ?? 0);
-                setPlanTargetDraft(dbMonthToString(meta?.plan_target_month));
+                setPlanTargetDraft(targetMonth ?? '');
+                setPlanMonthError(false);
                 setEditingPlan(true);
               }}
             >
-              {hasPlan ? <Trans>Edit plan</Trans> : <Trans>Create plan</Trans>}
+              {hasPlan ? (
+                <Trans>Edit payoff plan</Trans>
+              ) : (
+                <Trans>Create payoff plan</Trans>
+              )}
             </Button>
           </View>
         )}
