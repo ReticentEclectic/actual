@@ -12,6 +12,7 @@ import type { AccountEntity } from '@actual-app/core/types/models';
 import { AutoTextSize } from 'auto-text-size';
 
 import { useTrackedCreditCards } from '#components/budget/CardPayments';
+import { CardUnderfundedMark } from '#components/budget/CardUnderfundedMark';
 import { makeAmountGrey } from '#components/budget/util';
 import { PrivacyFilter } from '#components/PrivacyFilter';
 import { CellValue } from '#components/spreadsheet/CellValue';
@@ -309,6 +310,10 @@ function CardRow({
           flex: 1,
           width: sidebarColumnWidth,
           justifyContent: 'center',
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          minWidth: 0,
         }}
       >
         <Text
@@ -321,6 +326,7 @@ function CardRow({
         >
           {isGroup ? <Trans>Card payments</Trans> : name}
         </Text>
+        {!isGroup && accountId && <CardUnderfundedMark accountId={accountId} />}
       </View>
       <PlannedAmount
         accountId={accountId}

@@ -1,3 +1,4 @@
+import { useContext } from 'react';
 import type { ReactNode } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -16,10 +17,13 @@ import { Field, Row, SheetCell } from '#components/table';
 import { useAccounts } from '#hooks/useAccounts';
 import { useFormat } from '#hooks/useFormat';
 import { useGlobalPref } from '#hooks/useGlobalPref';
+import { SheetNameProvider } from '#hooks/useSheetName';
 import { useSyncedPref } from '#hooks/useSyncedPref';
 import type { Binding } from '#spreadsheet';
 import { envelopeBudget, trackingBudget } from '#spreadsheet/bindings';
 
+import { CardUnderfundedMark } from './CardUnderfundedMark';
+import { MonthsContext } from './MonthsContext';
 import { RenderMonths } from './RenderMonths';
 
 type BudgetSheet = 'envelope-budget' | 'tracking-budget';
@@ -238,9 +242,11 @@ function CardPaymentsMonth({
 function CardPaymentsSidebar({
   name,
   isGroup = false,
+  mark,
 }: {
   name: ReactNode;
   isGroup?: boolean;
+  mark?: ReactNode;
 }) {
   const [categoryExpandedStatePref] = useGlobalPref('categoryExpandedState');
   const categoryExpandedState = categoryExpandedStatePref ?? 0;
@@ -256,9 +262,22 @@ function CardPaymentsSidebar({
         backgroundColor: isGroup ? theme.budgetHeaderCurrentMonth : undefined,
       }}
     >
-      <TextOneLine data-testid={isGroup ? 'card-payments-group' : undefined}>
-        {name}
-      </TextOneLine>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          minWidth: 0,
+        }}
+      >
+        <TextOneLine
+          data-testid={isGroup ? 'card-payments-group' : undefined}
+          style={{ minWidth: 0 }}
+        >
+          {name}
+        </TextOneLine>
+        {mark}
+      </View>
     </View>
   );
 }
@@ -275,6 +294,8 @@ export function CardPayments({
   onBudgetAction,
 }: CardPaymentsProps) {
   const cards = useTrackedCreditCards();
+  const monthsContext = useContext(MonthsContext);
+  const statusMonth = monthsContext?.months?.[0];
   if (cards.length === 0) {
     return null;
   }
@@ -300,7 +321,16 @@ export function CardPayments({
           style={{ backgroundColor: theme.budgetCurrentMonth }}
           data-testid={`card-payment-${card.id}`}
         >
-          <CardPaymentsSidebar name={card.name} />
+          <CardPaymentsSidebar
+            name={card.name}
+            mark={
+              statusMonth ? (
+                <SheetNameProvider name={monthUtils.sheetForMonth(statusMonth)}>
+                  <CardUnderfundedMark accountId={card.id} />
+                </SheetNameProvider>
+              ) : null
+            }
+          />
           <RenderMonths>
             {({ month }) => (
               <CardPaymentsMonth
